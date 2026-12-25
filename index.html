@@ -1,0 +1,1508 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>業務量分析（試作）</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="業務量（試作）">
+<script src="lib/chart-4.4.1.umd.js"></script>
+<style>
+:root {
+  --bg: #f5f4f0;
+  --surface: #ffffff;
+  --surface2: #f0ede8;
+  --border: rgba(0,0,0,0.08);
+  --border2: rgba(0,0,0,0.14);
+  --text: #1a1917;
+  --text2: #6b6860;
+  --text3: #9e9b94;
+  --blue: #2563a8;
+  --blue-l: #dbeafe;
+  --green: #1a7a52;
+  --green-l: #d1fae5;
+  --amber: #92490a;
+  --amber-l: #fef3c7;
+  --red: #991b1b;
+  --red-l: #fee2e2;
+  --purple: #5b35b0;
+  --teal: #0f766e;
+  --coral: #c2410c;
+  --accent: #2563a8;
+  --up: #1a7a52;
+  --dn: #991b1b;
+  --tab-h: 52px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141412;
+    --surface: #1e1d1b;
+    --surface2: #262522;
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.14);
+    --text: #f0ede8;
+    --text2: #a09d96;
+    --text3: #6b6860;
+    --blue: #60a5fa;
+    --blue-l: #1e3a5f;
+    --green: #34d399;
+    --green-l: #064e3b;
+    --amber: #fbbf24;
+    --amber-l: #451a03;
+    --red: #f87171;
+    --red-l: #450a0a;
+    --up: #34d399;
+    --dn: #f87171;
+  }
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif;background:var(--bg);color:var(--text);font-size:14px;line-height:1.6;}
+.app{display:flex;flex-direction:column;min-height:100vh;}
+
+/* Header */
+.header{background:var(--surface2);border-bottom:1px solid var(--border);padding:0 24px;height:var(--tab-h);display:flex;align-items:center;justify-content:space-between;gap:16px;position:sticky;top:0;z-index:100;}
+.header-title{font-size:15px;font-weight:600;letter-spacing:0.02em;color:var(--text);}
+.header-title span{color:var(--text2);font-weight:400;}
+.upload-area{display:flex;align-items:center;gap:8px;}
+.upload-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;background:var(--accent);color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:500;cursor:pointer;transition:opacity .15s;}
+.upload-btn:hover{opacity:.85;}
+.upload-btn input{display:none;}
+.data-count{font-size:11px;color:var(--text3);}
+.clear-btn{font-size:11px;color:var(--text3);background:none;border:1px solid var(--border2);border-radius:4px;padding:3px 8px;cursor:pointer;}
+.clear-btn:hover{color:var(--dn);border-color:var(--dn);}
+
+/* Tabs */
+.tabs{background:var(--surface2);border-bottom:1px solid var(--border);display:flex;padding:0 24px;gap:0;}
+.tab-btn{padding:12px 20px;font-size:13px;color:var(--text2);border:none;background:none;cursor:pointer;border-bottom:2px solid transparent;transition:all .15s;white-space:nowrap;}
+.tab-btn.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:500;}
+.tab-btn:hover:not(.active){color:var(--text);}
+
+/* Controls bar */
+.ctrl-bar{padding:12px 24px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--bg);}
+.ctrl-label{font-size:11px;color:var(--text3);}
+.ctrl-select{font-size:12px;padding:5px 10px;border:1px solid var(--border2);border-radius:6px;background:var(--surface2);color:var(--text);cursor:pointer;}
+.kind-pills{display:flex;gap:6px;flex-wrap:wrap;}
+.pill{padding:4px 12px;font-size:12px;border-radius:20px;border:1px solid var(--border2);background:transparent;color:var(--text2);cursor:pointer;transition:all .15s;}
+.pill.active{background:var(--blue-l);color:var(--blue);border-color:var(--blue);font-weight:500;}
+.pill.amber.active{background:var(--amber-l);color:var(--amber);border-color:var(--amber);}
+
+/* Content */
+.content{padding:20px 24px;flex:1;}
+
+/* KPI row */
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:20px;}
+.kpi{background:var(--surface2);border-radius:8px;padding:12px 14px;}
+.kpi-label{font-size:11px;color:var(--text3);margin-bottom:4px;}
+.kpi-value{font-size:22px;font-weight:600;color:var(--text);line-height:1.1;}
+.kpi-diff{font-size:11px;margin-top:3px;}
+.kpi-diff.up{color:var(--up);}
+.kpi-diff.dn{color:var(--dn);}
+
+/* Panels */
+.panel{background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin-bottom:12px;}
+.panel-title{font-size:12px;font-weight:500;color:var(--text2);margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--border);}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;}
+.chart-wrap{position:relative;}
+
+/* Table */
+.data-table{width:100%;font-size:12px;border-collapse:collapse;}
+.data-table th{padding:6px 8px;text-align:right;color:var(--text2);font-weight:400;border-bottom:1px solid var(--border);}
+.data-table th:first-child{text-align:left;}
+.data-table td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--border);}
+.data-table td:first-child{text-align:left;color:var(--text2);}
+.data-table .up{color:var(--up);}
+.data-table .dn{color:var(--dn);}
+
+/* Cost bar */
+.cost-item{margin-bottom:8px;}
+.cost-row{display:flex;justify-content:space-between;font-size:11px;color:var(--text2);margin-bottom:3px;}
+.cost-bars{display:flex;flex-direction:column;gap:2px;}
+.cost-bar{height:12px;border-radius:2px;transition:width .3s;}
+.cost-bar.cur{background:var(--accent);}
+.cost-bar.prev{background:var(--border2);height:8px;}
+
+/* Ratio bar */
+.ratio-wrap{margin-bottom:8px;}
+.ratio-label{display:flex;justify-content:space-between;font-size:11px;color:var(--text2);margin-bottom:3px;}
+.ratio-bar{display:flex;height:22px;border-radius:4px;overflow:hidden;}
+.ratio-out{display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:500;background:#bfdbfe;color:#1e3a5f;}
+.ratio-in{flex:1;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:500;background:#a7f3d0;color:#064e3b;}
+@media (prefers-color-scheme: dark) {
+  .ratio-out{background:#1e3a5f;color:#bfdbfe;}
+  .ratio-in{background:#064e3b;color:#a7f3d0;}
+}
+
+/* Staff load bars */
+.load-item{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);}
+.load-item:last-child{border-bottom:none;}
+.load-month{font-size:11px;color:var(--text2);width:30px;}
+.load-staff{font-size:11px;width:32px;white-space:nowrap;text-align:right;}
+.load-bar-wrap{flex:1;background:var(--surface2);border-radius:2px;height:14px;overflow:hidden;}
+.load-bar{height:100%;border-radius:2px;transition:width .3s;}
+.load-val{font-size:11px;width:52px;text-align:right;}
+
+/* Empty state */
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:300px;gap:12px;color:var(--text3);}
+.empty-icon{font-size:40px;opacity:.4;}
+.empty-title{font-size:15px;font-weight:500;color:var(--text2);}
+.empty-sub{font-size:13px;}
+
+/* Legend */
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px;}
+.legend span{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text2);}
+.ldot{width:10px;height:10px;border-radius:2px;flex-shrink:0;}
+.lline{width:22px;height:0;flex-shrink:0;}
+
+/* ログインと知らせ */
+.login{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;min-height:60vh;padding:24px;text-align:center;}
+.login p{color:var(--text2);max-width:32em;}
+.login .err{color:var(--dn);}
+[hidden]{display:none!important;}
+.grid2>*{min-width:0;}
+@media(pointer:coarse){
+  .tab-btn{padding:14px 20px;font-size:15px;}
+  .pill,.upload-btn,.clear-btn{min-height:44px;padding:8px 16px;font-size:14px;}
+  .ctrl-select{min-height:44px;font-size:16px;}
+}
+
+@media(max-width:640px){
+  .grid2{grid-template-columns:1fr;}
+  .content{padding:12px 16px;}
+  .ctrl-bar{padding:10px 16px;}
+  .tabs{padding:0 16px;}
+  .header{padding:0 16px;}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+<header class="header">
+  <div class="header-title">業務量分析 <span>試作・閲覧のみ</span></div>
+  <div class="upload-area">
+    <span class="data-count" id="dataCount">データなし</span>
+    <button class="upload-btn" id="reloadBtn" hidden>読み直す</button>
+    <button class="clear-btn" id="logoutBtn" hidden>ログアウト</button>
+  </div>
+</header>
+
+<section class="login" id="login" hidden>
+  <h1 style="font-size:20px;">業務量分析（試作）</h1>
+  <p>Dropbox の専用フォルダにあるデータを読んで表示します。</p>
+  <p class="err" id="loginMsg" role="alert"></p>
+  <button class="upload-btn" id="loginBtn" style="min-height:48px;font-size:16px;padding:10px 24px;">Dropboxにログイン</button>
+</section>
+
+<main id="viewer" hidden>
+<nav class="tabs">
+  <button class="tab-btn active" data-tab="inspection">検査件数</button>
+  <button class="tab-btn" data-tab="finance">経費・収益</button>
+  <button class="tab-btn" data-tab="staff">スタッフ稼働</button>
+  <button class="tab-btn" data-tab="kensin">健診部門</button>
+  <button class="tab-btn" data-tab="overview">全種別比較</button>
+</nav>
+
+<div id="tabInspection" class="tab-content">
+  <div class="ctrl-bar">
+    <span class="ctrl-label">年度</span>
+    <select class="ctrl-select" id="fy-inspection"></select>
+    <span class="ctrl-label">外来/入院</span>
+    <select class="ctrl-select" id="inout-inspection">
+      <option value="total">外来＋入院</option>
+      <option value="out">外来のみ</option>
+      <option value="in">入院のみ</option>
+    </select>
+    <div class="kind-pills" id="kind-pills-inspection"></div>
+  </div>
+  <div class="content" id="content-inspection"></div>
+</div>
+
+<div id="tabFinance" class="tab-content" style="display:none">
+  <div class="ctrl-bar">
+    <span class="ctrl-label">年度</span>
+    <select class="ctrl-select" id="fy-finance"></select>
+  </div>
+  <div class="content" id="content-finance"></div>
+</div>
+
+<div id="tabStaff" class="tab-content" style="display:none">
+  <div class="ctrl-bar">
+    <span class="ctrl-label">年度</span>
+    <select class="ctrl-select" id="fy-staff"></select>
+  </div>
+  <div class="content" id="content-staff"></div>
+</div>
+
+<div id="tabKensin" class="tab-content" style="display:none">
+  <div class="ctrl-bar">
+    <span class="ctrl-label">年度</span>
+    <select class="ctrl-select" id="fy-kensin"></select>
+    <div class="kind-pills" id="kind-pills-kensin"></div>
+  </div>
+  <div class="content" id="content-kensin"></div>
+</div>
+
+<div id="tabOverview" class="tab-content" style="display:none">
+  <div class="ctrl-bar">
+    <span class="ctrl-label">年度</span>
+    <select class="ctrl-select" id="fy-overview"></select>
+    <span class="ctrl-label">外来/入院</span>
+    <select class="ctrl-select" id="inout-overview">
+      <option value="total">外来＋入院</option>
+      <option value="out">外来のみ</option>
+      <option value="in">入院のみ</option>
+    </select>
+  </div>
+  <div class="content" id="content-overview"></div>
+</div>
+
+</main>
+</div><!-- .app -->
+
+<script>
+
+// ===================== DATA LAYER =====================
+let records = [];
+
+// ===================== FISCAL YEAR UTILS =====================
+// 4月始まり年度
+function getFY(year, month) { return month >= 4 ? year : year - 1; }
+function getFYLabel(fy) { return `${fy}年度`; }
+function getMonthOrder(month) { return month >= 4 ? month - 4 : month + 8; } // 4月=0, 3月=11
+
+function getYears() {
+  const fys = [...new Set(records.map(r => getFY(r.year, r.month)))].sort();
+  return fys;
+}
+
+function getRecordsForFY(fy) {
+  return records.filter(r => getFY(r.year, r.month) === fy)
+    .sort((a,b) => getMonthOrder(a.month) - getMonthOrder(b.month));
+}
+
+const MONTH_LABELS = ['4月','5月','6月','7月','8月','9月','10月','11月','12月','1月','2月','3月'];
+
+function fyMonthLabels(fy) {
+  return MONTH_LABELS; // 4月〜3月
+}
+
+function fyData(fy, key) {
+  const recs = getRecordsForFY(fy);
+  return MONTH_LABELS.map((_, mi) => {
+    const targetMonth = mi < 9 ? mi + 4 : mi - 8;
+    const targetYear  = mi < 9 ? fy : fy + 1;
+    const r = recs.find(x => x.year === targetYear && x.month === targetMonth);
+    return r ? (r[key] !== undefined ? r[key] : null) : null;
+  });
+}
+
+function avg(arr) {
+  const v = arr.filter(x => x !== null && x !== 0);
+  return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0;
+}
+function sum(arr) { return arr.filter(x=>x!==null).reduce((a,b)=>a+(b||0),0); }
+function fmt(n) { return Math.round(n).toLocaleString(); }
+function fmtM(n) { return (n/10000).toFixed(0); } // 万円
+
+// 前年度との比較は、両年度ともデータがある月だけで行う。
+// 今年度が途中まで・前年度が一部の月しかないときに、12か月分と比べて極端な前年比になるのを防ぐため。
+function sameMonthTotals(cur, prev) {
+  if (!prev) return null;
+  var c = 0, p = 0, months = [];
+  cur.forEach(function(v, i) {
+    if (v === null || prev[i] === null) return;
+    c += v || 0; p += prev[i] || 0; months.push(MONTH_LABELS[i]);
+  });
+  return months.length ? { cur: c, prev: p, months: months } : null;
+}
+function countMonths(arr) { return arr ? arr.filter(function(v){ return v !== null; }).length : 0; }
+// 比べた月の表示（例：「4〜8月」）。12か月そろっていれば「通年」
+function monthsLabel(months) {
+  if (months.length === 12) return '通年';
+  if (months.length === 1) return months[0];
+  return months[0].replace('月','') + '〜' + months[months.length - 1];
+}
+// 前年比バッジ。通年でないときは、どの月で比べたかを添える
+function yoyBadge(cmp) {
+  if (!cmp || !cmp.prev) return '';
+  var pct = (cmp.cur - cmp.prev) / cmp.prev * 100;
+  var note = cmp.months.length === 12 ? '' : '<div class="kpi-diff" style="color:var(--text3);">' + monthsLabel(cmp.months) + 'で比較</div>';
+  return '<div class="kpi-diff ' + (pct >= 0 ? 'up' : 'dn') + '">前年比 ' + (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%</div>' + note;
+}
+
+// ===================== CHART UTILS =====================
+const CHART_COLORS = ['#2563a8','#c2410c','#1a7a52','#92490a','#5b35b0','#0f766e','#b45309','#374151'];
+const DASH_PATTERNS = [[],[6,4],[3,3],[8,3,3,3]];
+
+function chartDefaults() {
+  return {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { ticks: { font:{size:11}, autoSkip:false, maxRotation:0 } },
+      y: { ticks: { font:{size:11} } }
+    }
+  };
+}
+
+function legendHTML(items) {
+  return `<div class="legend">${items.map(({label,color,dash})=>`
+    <span>
+      <span class="${dash?'lline':'ldot'}" style="${dash?`border-top:2px ${dash} ${color};`:`background:${color};`}"></span>
+      ${label}
+    </span>`).join('')}</div>`;
+}
+
+let chartInstances = {};
+function destroyCharts(keys) {
+  keys.forEach(k => { if(chartInstances[k]){ chartInstances[k].destroy(); delete chartInstances[k]; }});
+}
+
+function mkChart(id, config) {
+  if (chartInstances[id]) { chartInstances[id].destroy(); }
+  const ctx = document.getElementById(id);
+  if (!ctx) return;
+  chartInstances[id] = new Chart(ctx, config);
+}
+
+// ===================== INSPECTION TAB =====================
+const INSPECTION_KINDS = [
+  { key:'A_total', label:'単純撮影', outKey:'A_sinple_out', inKey:'A_sinple_in', color: CHART_COLORS[0] },
+  { key:'D_ct_total', label:'CT', outKey:'D_ct_out', inKey:'D_ct_in', color: CHART_COLORS[1] },
+  { key:'E_mri_total', label:'MRI', outKey:'E_mri_out', inKey:'E_mri_in', color: CHART_COLORS[2] },
+  { key:'F_total', label:'その他', color: CHART_COLORS[3] },
+  { key:'B_total', label:'透視', color: CHART_COLORS[4] },
+  { key:'C_total', label:'造影', color: CHART_COLORS[5] },
+  { key:'G_total', label:'アンギオ', color: CHART_COLORS[6] },
+  { key:'grand_total', label:'総件数', color: CHART_COLORS[7] },
+];
+let currentInspectionKind = 'D_ct_total';
+
+function renderInspectionPills() {
+  const c = document.getElementById('kind-pills-inspection');
+  if (!c) return;
+  c.innerHTML = INSPECTION_KINDS.map(k =>
+    `<button class="pill${k.key===currentInspectionKind?' active':''}" data-key="${k.key}">${k.label}</button>`
+  ).join('');
+  c.querySelectorAll('.pill').forEach(b => b.addEventListener('click', () => {
+    currentInspectionKind = b.dataset.key;
+    renderInspectionPills();
+    renderInspection();
+  }));
+}
+
+
+// ===================== INSPECTION HELPERS =====================
+function hex2rgba(hex, alpha) {
+  var r=parseInt(hex.slice(1,3),16), g=parseInt(hex.slice(3,5),16), b=parseInt(hex.slice(5,7),16);
+  return 'rgba('+r+','+g+','+b+','+(alpha||1)+')';
+}
+function getInoutKey(kind, inout) {
+  if (inout === 'out' && kind.outKey) return kind.outKey;
+  if (inout === 'in'  && kind.inKey)  return kind.inKey;
+  return kind.key;
+}
+
+function buildSummaryTable(selFY, kind, inout, prevFYs) {
+  var cur  = fyData(selFY, getInoutKey(kind, inout));
+  var prev = prevFYs.length > 0 ? fyData(prevFYs[0], getInoutKey(kind, inout)) : null;
+  var rows = MONTH_LABELS.map(function(lbl, i) {
+    var c = cur[i], p = prev ? prev[i] : null;
+    var diff = (c !== null && p !== null) ? c - p : null;
+    return '<tr>'
+      + '<td>' + lbl + '</td>'
+      + '<td>' + (c !== null ? fmt(c) : '-') + '</td>'
+      + '<td style="color:var(--text3);">' + (p !== null ? fmt(p) : '-') + '</td>'
+      + '<td class="' + (diff === null ? '' : diff >= 0 ? 'up' : 'dn') + '">'
+      + (diff === null ? '-' : (diff >= 0 ? '+' : '') + fmt(diff)) + '</td>'
+      + '</tr>';
+  }).join('');
+  return '<table class="data-table"><thead><tr>'
+    + '<th style="text-align:left;">月</th>'
+    + '<th>' + selFY + '年度</th>'
+    + '<th>' + (prevFYs[0] || '') + '年度</th>'
+    + '<th>増減</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
+
+function buildInOutSummaryTable(selFY, kind, prevFYs) {
+  var outData = fyData(selFY, kind.outKey);
+  var inData  = fyData(selFY, kind.inKey);
+  var totData = fyData(selFY, kind.key);
+  var prevFY  = prevFYs && prevFYs.length > 0 ? prevFYs[0] : null;
+  var prevOut = prevFY !== null ? fyData(prevFY, kind.outKey) : null;
+  var prevIn  = prevFY !== null ? fyData(prevFY, kind.inKey)  : null;
+  var prevTot = prevFY !== null ? fyData(prevFY, kind.key)    : null;
+
+  function diffCell(v, p) {
+    var d = (v !== null && p !== null) ? v - p : null;
+    return '<td class="' + (d === null ? '' : d >= 0 ? 'up' : 'dn') + '">'
+      + (d === null ? '-' : (d >= 0 ? '+' : '') + fmt(d)) + '</td>';
+  }
+
+  var rows = MONTH_LABELS.map(function(lbl, i) {
+    var o = outData[i], n = inData[i], t = totData[i];
+    var po = prevOut ? prevOut[i] : null, pn = prevIn ? prevIn[i] : null, pt = prevTot ? prevTot[i] : null;
+    return '<tr>'
+      + '<td>' + lbl + '</td>'
+      + '<td>' + (o !== null ? fmt(o) : '-') + '</td>'
+      + '<td style="color:var(--text3);">' + (po !== null ? fmt(po) : '-') + '</td>'
+      + diffCell(o, po)
+      + '<td>' + (n !== null ? fmt(n) : '-') + '</td>'
+      + '<td style="color:var(--text3);">' + (pn !== null ? fmt(pn) : '-') + '</td>'
+      + diffCell(n, pn)
+      + '<td style="font-weight:500;">' + (t !== null ? fmt(t) : '-') + '</td>'
+      + '<td style="color:var(--text3);">' + (pt !== null ? fmt(pt) : '-') + '</td>'
+      + diffCell(t, pt)
+      + '</tr>';
+  }).join('');
+
+  var sumO = sum(outData), sumN = sum(inData), sumT = sum(totData);
+  var sumPO = prevOut ? sum(prevOut) : null, sumPN = prevIn ? sum(prevIn) : null, sumPT = prevTot ? sum(prevTot) : null;
+
+  // 増減は両年度ともデータがある月だけで比べる。
+  // 比べた月が両年度のデータのある月と同じ（例：通年どうし）なら、合計行にそのまま増減を出す。
+  // 違うときは、合計行は各年度の合計だけにして、増減は「同月比較」の行に分けて出す
+  var cmpO = sameMonthTotals(outData, prevOut), cmpN = sameMonthTotals(inData, prevIn), cmpT = sameMonthTotals(totData, prevTot);
+  var sameBasis = cmpT && cmpT.months.length === countMonths(totData) && cmpT.months.length === countMonths(prevTot);
+  var noDiff = '<td>-</td>';
+
+  function totalCells(cur, prev, cmp) {
+    return '<td>' + fmt(cur) + '</td><td style="color:var(--text3);font-weight:400;">' + (prev !== null ? fmt(prev) : '-') + '</td>'
+      + (sameBasis ? diffCell(cmp.cur, cmp.prev) : noDiff);
+  }
+  function cmpCells(cmp) {
+    return '<td>' + fmt(cmp.cur) + '</td><td style="color:var(--text3);font-weight:400;">' + fmt(cmp.prev) + '</td>'
+      + diffCell(cmp.cur, cmp.prev);
+  }
+
+  return '<table class="data-table"><thead><tr>'
+    + '<th style="text-align:left;">月</th>'
+    + '<th>外来のみ</th><th>' + (prevFY || '') + '年度</th><th>増減</th>'
+    + '<th>入院のみ</th><th>' + (prevFY || '') + '年度</th><th>増減</th>'
+    + '<th>外来＋入院</th><th>' + (prevFY || '') + '年度</th><th>増減</th>'
+    + '</tr></thead><tbody>' + rows
+    + '<tr style="font-weight:600;border-top:2px solid var(--border2);">'
+    + '<td>合計</td>'
+    + totalCells(sumO, sumPO, cmpO)
+    + totalCells(sumN, sumPN, cmpN)
+    + totalCells(sumT, sumPT, cmpT)
+    + '</tr>'
+    + (cmpT && !sameBasis
+      ? '<tr style="font-weight:600;"><td>同月比較<br><span style="font-weight:400;color:var(--text3);">（' + monthsLabel(cmpT.months) + '）</span></td>'
+        + cmpCells(cmpO) + cmpCells(cmpN) + cmpCells(cmpT) + '</tr>'
+      : '')
+    + '</tbody></table>';
+}
+
+
+function renderInspectionPills() {
+  var c = document.getElementById('kind-pills-inspection');
+  if (!c) return;
+  c.innerHTML = INSPECTION_KINDS.map(function(k) {
+    return '<button class="pill' + (k.key===currentInspectionKind?' active':'') + '" data-key="' + k.key + '">' + k.label + '</button>';
+  }).join('');
+  c.querySelectorAll('.pill').forEach(function(b) {
+    b.addEventListener('click', function() {
+      currentInspectionKind = b.dataset.key;
+      renderInspectionPills();
+      renderInspection();
+    });
+  });
+}
+
+function renderInspection() {
+  var fyEl    = document.getElementById('fy-inspection');
+  var inoutEl = document.getElementById('inout-inspection');
+  var container = document.getElementById('content-inspection');
+  if (!container) return;
+  if (records.length === 0) { container.innerHTML = emptyState(); return; }
+
+  var fys   = getYears();
+  var selFY = updateSelect(fyEl, fys, null, getFYLabel);
+  var inout = inoutEl ? inoutEl.value : 'total';
+  var kind  = INSPECTION_KINDS.find(function(k){ return k.key===currentInspectionKind; }) || INSPECTION_KINDS[0];
+
+  var curData  = fyData(selFY, getInoutKey(kind, inout));
+  var prevFYs  = fys.filter(function(f){ return f < selFY; }).slice(-2).reverse();
+  var curSum   = sum(curData), curAvg = avg(curData);
+  var yoyCmp   = prevFYs.length > 0 ? sameMonthTotals(curData, fyData(prevFYs[0], getInoutKey(kind, inout))) : null;
+
+  var validData = curData.map(function(v,i){ return {v:v, label:MONTH_LABELS[i]}; }).filter(function(x){ return x.v!==null&&x.v>0; });
+  var maxItem  = validData.length ? validData.reduce(function(a,b){ return a.v>b.v?a:b; }) : null;
+  var minItem  = validData.length ? validData.reduce(function(a,b){ return a.v<b.v?a:b; }) : null;
+
+  var prevData = prevFYs.length > 0 ? fyData(prevFYs[0], getInoutKey(kind, inout)) : null;
+  var diffData = prevData ? curData.map(function(v,i){ return (v!==null&&prevData[i]!==null)?v-prevData[i]:null; }) : null;
+
+  var showRatio = !!(kind.outKey && kind.inKey);
+  var outData   = showRatio ? fyData(selFY, kind.outKey) : null;
+  var inData    = showRatio ? fyData(selFY, kind.inKey)  : null;
+
+  var mainDs = [{label:selFY+'年度', data:curData, borderColor:kind.color, borderWidth:2.5, pointRadius:4, tension:0.3, fill:false, spanGaps:false}];
+  prevFYs.forEach(function(fy,i) {
+    mainDs.push({label:fy+'年度', data:fyData(fy,getInoutKey(kind,inout)), borderColor:kind.color,
+      borderWidth:i===0?2:1.5, borderDash:DASH_PATTERNS[i+1]||[4,4], pointRadius:i===0?3:2,
+      tension:0.3, fill:false, spanGaps:false, pointBackgroundColor:kind.color});
+  });
+  var lgItems = mainDs.map(function(d,i){ return {label:d.label, color:kind.color, dash:i===0?'solid':i===1?'dashed':'dotted'}; });
+
+  var diffBadge = yoyBadge(yoyCmp);
+
+  var rightPanel = (showRatio && inout==='total')
+    ? '<div class="panel"><div class="panel-title">外来 / 入院比率（'+selFY+'年度）</div><div id="ratio-bars" style="margin-top:4px;"></div></div>'
+    : '<div class="panel"><div class="panel-title">月別サマリ</div><div style="overflow-x:auto;">'+buildSummaryTable(selFY,kind,inout,prevFYs)+'</div></div>';
+
+  container.innerHTML =
+    '<div class="kpi-grid">'
+    +'<div class="kpi"><div class="kpi-label">'+selFY+'年度 合計</div><div class="kpi-value">'+fmt(curSum)+'件</div>'+diffBadge+'</div>'
+    +'<div class="kpi"><div class="kpi-label">月平均</div><div class="kpi-value">'+fmt(curAvg)+'件</div></div>'
+    +'<div class="kpi"><div class="kpi-label">最多月</div><div class="kpi-value" style="font-size:16px;">'+(maxItem?maxItem.label+' '+fmt(maxItem.v)+'件':'-')+'</div></div>'
+    +'<div class="kpi"><div class="kpi-label">最少月</div><div class="kpi-value" style="font-size:16px;">'+(minItem?minItem.label+' '+fmt(minItem.v)+'件':'-')+'</div></div>'
+    +'</div>'
+    +'<div class="panel">'
+    +'<div class="panel-title">'+kind.label+' \u2014 月別件数の年度比較</div>'
+    +legendHTML(lgItems)
+    +'<div class="chart-wrap" style="height:220px;"><canvas id="ch_insp_main"></canvas></div>'
+    +'</div>'
+    +'<div class="grid2">'
+    +'<div class="panel"><div class="panel-title">前年同月差（件）</div>'
+    +'<div class="chart-wrap" style="height:150px;"><canvas id="ch_insp_diff"></canvas></div></div>'
+    +rightPanel
+    +'</div>'
+    +(showRatio
+      ? '<div class="panel"><div class="panel-title">月別サマリ — 外来／入院／合計（'+selFY+'年度）</div><div style="overflow-x:auto;">'+buildInOutSummaryTable(selFY,kind,prevFYs)+'</div></div>'
+      : '');
+
+  mkChart('ch_insp_main',{type:'line',data:{labels:MONTH_LABELS,datasets:mainDs},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{ticks:{font:{size:11},autoSkip:false}},y:{ticks:{font:{size:11},callback:function(v){return v+'件';}}}}}});
+
+  if (diffData) {
+    mkChart('ch_insp_diff',{type:'bar',data:{labels:MONTH_LABELS,datasets:[{data:diffData,
+      backgroundColor:diffData.map(function(v){return v===null?'transparent':v>=0?'rgba(26,122,82,0.65)':'rgba(153,27,27,0.65)';}),borderRadius:3}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+        scales:{x:{ticks:{font:{size:10},autoSkip:false}},y:{ticks:{font:{size:10},callback:function(v){return (v>0?'+':'')+v+'件';}}}}}}); 
+  } else {
+    var el = document.getElementById('ch_insp_diff');
+    if(el) el.parentElement.innerHTML='<div style="display:flex;align-items:center;justify-content:center;height:150px;color:var(--text3);font-size:12px;">前年データなし</div>';
+  }
+
+  if (showRatio && inout==='total' && outData && inData) {
+    var ratioEl = document.getElementById('ratio-bars');
+    if (ratioEl) {
+      ratioEl.innerHTML = MONTH_LABELS.map(function(lbl,mi){
+        var o=outData[mi]||0, n=inData[mi]||0, tot=o+n;
+        if(!tot) return '';
+        var op=(o/tot*100).toFixed(1), ip=(n/tot*100).toFixed(1);
+        return '<div class="ratio-wrap">'
+          +'<div class="ratio-label"><span>'+lbl+'</span><span style="color:var(--blue);">外来 '+op+'%</span><span style="color:var(--green);">入院 '+ip+'%</span></div>'
+          +'<div class="ratio-bar"><div class="ratio-out" style="width:'+op+'%;">'+op+'</div><div class="ratio-in">'+ip+'</div></div></div>';
+      }).join('');
+    }
+  }
+}
+
+
+// ===================== INSPECTION HELPERS =====================
+function renderFinance() {
+  const fyEl = document.getElementById('fy-finance');
+  const container = document.getElementById('content-finance');
+  if (!container) return;
+  if (records.length === 0) { container.innerHTML = emptyState(); return; }
+
+  const fys = getYears();
+  const selFY = updateSelect(fyEl, fys, null, getFYLabel);
+  const prevFYs = fys.filter(f=>f<selFY).slice(-1);
+
+  const income  = fyData(selFY, 'total_income');
+  const cost    = fyData(selFY, 'total_cost');
+  const profit  = fyData(selFY, 'op_profit');
+  const pretax  = fyData(selFY, 'pretax_profit');
+  const labor   = fyData(selFY, 'labor');
+  const maint   = fyData(selFY, 'maintenance');
+  const depr    = fyData(selFY, 'depreciation');
+  const drug    = fyData(selFY, 'drug');
+  const mat     = fyData(selFY, 'material');
+  const cons    = fyData(selFY, 'consumable');
+  const expn    = fyData(selFY, 'expense');
+  const lease   = fyData(selFY, 'lease');
+  const receipt = fyData(selFY, 'receipt_income');
+  const dock    = fyData(selFY, 'dock_income');
+
+  const prevIncome = prevFYs.length>0 ? fyData(prevFYs[0],'total_income') : null;
+  const prevCost   = prevFYs.length>0 ? fyData(prevFYs[0],'total_cost')   : null;
+  const prevPretax = prevFYs.length>0 ? fyData(prevFYs[0],'pretax_profit'): null;
+
+  const totalIncome = sum(income), totalCost = sum(cost), totalProfit = sum(profit);
+  const totalPretax = sum(pretax);
+  const avgProfit = avg(profit.map((v,i)=>income[i]?v/income[i]*100:null));
+  const avgLaborRatio = avg(labor.map((v,i)=>income[i]?v/income[i]*100:null));
+
+  const profitRate  = income.map((v,i)=>v?((profit[i]||0)/v*100):null);
+  const pretaxRate  = income.map((v,i)=>v?((pretax[i]||0)/v*100):null);
+  const prevPR = prevFYs.length>0 ? fyData(prevFYs[0],'op_profit').map((v,i)=>{const pi=fyData(prevFYs[0],'total_income')[i];return pi?v/pi*100:null;}) : null;
+  const prevPTR= prevFYs.length>0 ? (prevPretax||[]).map((v,i)=>{const pi=fyData(prevFYs[0],'total_income')[i];return pi&&v!=null?v/pi*100:null;}) : null;
+
+  // 費目合計（年度）
+  const costItems = [
+    {label:'人件費', val:sum(labor), color:'#2563a8'},
+    {label:'経費', val:sum(expn), color:'#7c3aed'},
+    {label:'機器保守料', val:sum(maint), color:'#1a7a52'},
+    {label:'減価償却費', val:sum(depr), color:'#5b35b0'},
+    {label:'薬剤費', val:sum(drug), color:'#92490a'},
+    {label:'材料費', val:sum(mat), color:'#0f766e'},
+    {label:'消耗品費', val:sum(cons), color:'#b45309'},
+    ...(sum(lease) > 0 ? [{label:'機器リース料', val:sum(lease), color:'#64748b'}] : []),
+  ];
+  const maxCost = Math.max(...costItems.map(x=>x.val));
+
+  container.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">収入合計（${selFY}年度）</div><div class="kpi-value">${(totalIncome/10000).toFixed(0)}万円</div></div>
+      <div class="kpi"><div class="kpi-label">医業費用合計</div><div class="kpi-value">${(totalCost/10000).toFixed(0)}万円</div></div>
+      <div class="kpi"><div class="kpi-label">医業利益合計</div><div class="kpi-value"><span style="color:${totalProfit>=0?'var(--up)':'var(--dn)'};">${(totalProfit/10000).toFixed(0)}万円</span></div></div>
+      <div class="kpi"><div class="kpi-label">税引前利益合計</div><div class="kpi-value"><span style="color:${totalPretax>=0?'var(--up)':'var(--dn)'};">${(totalPretax/10000).toFixed(0)}万円</span></div></div>
+      <div class="kpi"><div class="kpi-label">平均利益率</div><div class="kpi-value" style="font-size:18px;">${avgProfit.toFixed(1)}%</div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">収入 vs 医業費用 — 月別推移（万円）</div>
+      ${legendHTML([
+        {label:`収入 ${selFY}年度`,color:'#2563a8',dash:'solid'},
+        ...(prevFYs.length>0?[{label:`収入 ${prevFYs[0]}年度`,color:'#2563a8',dash:'dashed'}]:[]),
+        {label:`費用 ${selFY}年度`,color:'#c2410c',dash:'solid'},
+        ...(prevFYs.length>0?[{label:`費用 ${prevFYs[0]}年度`,color:'#c2410c',dash:'dashed'}]:[]),
+      ])}
+      <div class="chart-wrap" style="height:220px;"><canvas id="ch_fin_main" role="img" aria-label="収入費用推移">収入費用推移</canvas></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <div class="panel-title">費目別コスト（年度計）</div>
+        <div id="cost-bars"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">医業利益率 / 税引前利益率 — 月別推移</div>
+        ${legendHTML([
+          {label:`医業利益率 ${selFY}年度`,color:'#5b35b0',dash:'solid'},
+          {label:`税引前利益率 ${selFY}年度`,color:'#0f766e',dash:'solid'},
+          ...(prevFYs.length>0?[{label:`医業利益率 ${prevFYs[0]}年度`,color:'#5b35b0',dash:'dashed'}]:[]),
+          ...(prevFYs.length>0?[{label:`税引前利益率 ${prevFYs[0]}年度`,color:'#0f766e',dash:'dashed'}]:[]),
+        ])}
+        <div class="chart-wrap" style="height:150px;"><canvas id="ch_fin_profit" role="img" aria-label="医業利益率推移">利益率</canvas></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">医業利益 / 税引前利益 — 月別推移（万円）</div>
+      ${legendHTML([
+        {label:`医業利益 ${selFY}年度`,color:'#5b35b0',dash:'solid'},
+        {label:`税引前利益 ${selFY}年度`,color:'#0f766e',dash:'solid'},
+        ...(prevFYs.length>0?[{label:`医業利益 ${prevFYs[0]}年度`,color:'#5b35b0',dash:'dashed'}]:[]),
+        ...(prevFYs.length>0?[{label:`税引前利益 ${prevFYs[0]}年度`,color:'#0f766e',dash:'dashed'}]:[]),
+      ])}
+      <div class="chart-wrap" style="height:200px;"><canvas id="ch_fin_pretax" role="img" aria-label="医業利益・税引前利益推移">利益推移</canvas></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">収入内訳（レセプト / ドック健診）— 月別</div>
+      ${legendHTML([
+        {label:'レセプト収入',color:'#2563a8',dash:''},
+        {label:'ドック健診収入',color:'#1a7a52',dash:''},
+      ])}
+      <div class="chart-wrap" style="height:180px;"><canvas id="ch_fin_income" role="img" aria-label="収入内訳">収入内訳</canvas></div>
+    </div>
+  `;
+
+  // 収入 vs 費用
+  const finDatasets = [
+    {label:`収入${selFY}`,data:income.map(v=>v?Math.round(v/10000):null),borderColor:'#2563a8',borderWidth:2.5,pointRadius:3,tension:0.3,fill:false,spanGaps:false},
+    {label:`費用${selFY}`,data:cost.map(v=>v?Math.round(v/10000):null),borderColor:'#c2410c',borderWidth:2,pointRadius:3,tension:0.3,fill:false,spanGaps:false},
+  ];
+  if (prevIncome) finDatasets.push({label:`収入${prevFYs[0]}`,data:prevIncome.map(v=>v?Math.round(v/10000):null),borderColor:'#2563a8',borderDash:[5,4],borderWidth:1.5,pointRadius:2,tension:0.3,fill:false,spanGaps:false});
+  if (prevCost)   finDatasets.push({label:`費用${prevFYs[0]}`,data:prevCost.map(v=>v?Math.round(v/10000):null),borderColor:'#c2410c',borderDash:[5,4],borderWidth:1.5,pointRadius:2,tension:0.3,fill:false,spanGaps:false});
+
+  mkChart('ch_fin_main',{type:'line',data:{labels:MONTH_LABELS,datasets:finDatasets},
+    options:{...chartDefaults(),scales:{x:{ticks:{font:{size:11},autoSkip:false}},y:{ticks:{font:{size:11},callback:v=>v+'万'}}}}});
+
+  // 利益率（医業利益率 + 税引前利益率）
+  const prDatasets = [
+    {label:`医業利益率 ${selFY}`,data:profitRate,borderColor:'#5b35b0',borderWidth:2.5,pointRadius:3,tension:0.3,fill:false,spanGaps:false},
+    {label:`税引前利益率 ${selFY}`,data:pretaxRate,borderColor:'#0f766e',borderWidth:2,pointRadius:3,tension:0.3,fill:false,spanGaps:false},
+  ];
+  if (prevPR)  prDatasets.push({label:`医業利益率 ${prevFYs[0]}`,data:prevPR, borderColor:'#5b35b0',borderDash:[5,4],borderWidth:1.5,pointRadius:2,tension:0.3,fill:false,spanGaps:false});
+  if (prevPTR) prDatasets.push({label:`税引前利益率 ${prevFYs[0]}`,data:prevPTR,borderColor:'#0f766e',borderDash:[5,4],borderWidth:1.5,pointRadius:2,tension:0.3,fill:false,spanGaps:false});
+  mkChart('ch_fin_profit',{type:'line',data:{labels:MONTH_LABELS,datasets:prDatasets},
+    options:{...chartDefaults(),scales:{x:{ticks:{font:{size:10},autoSkip:false}},y:{ticks:{font:{size:10},callback:v=>v+'%'}}}}});
+
+  // 医業利益 / 税引前利益 月別推移
+  const pretaxDs = [
+    {label:`医業利益 ${selFY}`,data:profit.map(v=>v!=null?Math.round(v/10000):null),borderColor:'#5b35b0',borderWidth:2.5,pointRadius:3,tension:0.3,fill:false,spanGaps:false},
+    {label:`税引前利益 ${selFY}`,data:pretax.map(v=>v!=null?Math.round(v/10000):null),borderColor:'#0f766e',borderWidth:2,pointRadius:3,tension:0.3,fill:false,spanGaps:false},
+  ];
+  if (prevFYs.length>0) {
+    const pp = fyData(prevFYs[0],'op_profit');
+    const ppt= prevPretax||[];
+    pretaxDs.push({label:`医業利益 ${prevFYs[0]}`,data:pp.map(v=>v!=null?Math.round(v/10000):null),borderColor:'#5b35b0',borderDash:[5,4],borderWidth:1.5,pointRadius:2,tension:0.3,fill:false,spanGaps:false});
+    pretaxDs.push({label:`税引前利益 ${prevFYs[0]}`,data:ppt.map(v=>v!=null?Math.round(v/10000):null),borderColor:'#0f766e',borderDash:[5,4],borderWidth:1.5,pointRadius:2,tension:0.3,fill:false,spanGaps:false});
+  }
+  mkChart('ch_fin_pretax',{type:'line',data:{labels:MONTH_LABELS,datasets:pretaxDs},
+    options:{...chartDefaults(),scales:{x:{ticks:{font:{size:11},autoSkip:false}},y:{ticks:{font:{size:11},callback:v=>v+'万'}}}}});
+
+  // 収入内訳
+  mkChart('ch_fin_income',{type:'bar',data:{labels:MONTH_LABELS,datasets:[
+    {label:'レセプト',data:receipt.map(v=>v?Math.round(v/10000):null),backgroundColor:'rgba(37,99,168,0.7)',stack:'s',borderRadius:3},
+    {label:'健診',data:dock.map(v=>v?Math.round(v/10000):null),backgroundColor:'rgba(26,122,82,0.7)',stack:'s',borderRadius:3},
+  ]},options:{...chartDefaults(),scales:{x:{stacked:true,ticks:{font:{size:11},autoSkip:false}},y:{stacked:true,ticks:{font:{size:11},callback:v=>v+'万'}}}}});
+
+  // 費目バー
+  const costBarsEl = document.getElementById('cost-bars');
+  if (costBarsEl) {
+    costBarsEl.innerHTML = costItems.map(item => `
+      <div class="cost-item">
+        <div class="cost-row"><span>${item.label}</span><span>${(item.val/10000).toFixed(0)}万円</span></div>
+        <div class="cost-bars">
+          <div class="cost-bar cur" style="width:${maxCost?Math.round(item.val/maxCost*100):0}%;background:${item.color};"></div>
+        </div>
+      </div>`).join('');
+  }
+}
+
+// ===================== STAFF TAB =====================
+function renderStaff() {
+  const fyEl = document.getElementById('fy-staff');
+  const container = document.getElementById('content-staff');
+  if (!container) return;
+  if (records.length === 0) { container.innerHTML = emptyState(); return; }
+
+  const fys = getYears();
+  const selFY = updateSelect(fyEl, fys, null, getFYLabel);
+  const prevFYs = fys.filter(f=>f<selFY).slice(-1);
+
+  const staff    = fyData(selFY, 'staff');
+  // 技師1人当たり件数 = 月間総件数 / スタッフ数
+  const grandForTech = fyData(selFY,'grand_total');
+  const perTech = grandForTech.map((g,i)=>{
+    const s=staff[i]; return (g&&s)?Math.round(g/s*10)/10:null;
+  });
+  const avgDay   = fyData(selFY, 'avg_per_day');
+  const grand    = fyData(selFY, 'grand_total');
+  const prevPT = prevFYs.length>0 ? fyData(prevFYs[0],'grand_total').map((g,i)=>{
+    const s=fyData(prevFYs[0],'staff')[i]; return (g&&s)?Math.round(g/s*10)/10:null;
+  }) : null;
+  const prevAvg  = prevFYs.length>0 ? fyData(prevFYs[0],'avg_per_day') : null;
+
+  const avgPT   = avg(perTech);
+  const avgStaff= avg(staff);
+  const avgAPD  = avg(avgDay);
+
+  // 少人数の月
+  const lowStaffMonths = MONTH_LABELS.filter((_,i) => staff[i] !== null && staff[i] > 0 && staff[i] < 6);
+  const maxLoad = Math.max(...perTech.filter(v=>v!==null&&v>0));
+
+  container.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">技師1人当たり件数（月平均）</div><div class="kpi-value">${avgPT.toFixed(1)}件</div></div>
+      <div class="kpi"><div class="kpi-label">平均スタッフ数</div><div class="kpi-value">${avgStaff.toFixed(1)}名</div></div>
+      <div class="kpi"><div class="kpi-label">1日平均件数（月平均）</div><div class="kpi-value">${avgAPD.toFixed(1)}件</div></div>
+      <div class="kpi"><div class="kpi-label">少人数月</div><div class="kpi-value" style="font-size:15px;">${lowStaffMonths.join('・')||'なし'}</div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">技師1人当たり件数 — 月別年度比較</div>
+      ${legendHTML([
+        {label:`${selFY}年度`,color:'#1a7a52',dash:'solid'},
+        ...(prevFYs.length>0?[{label:`${prevFYs[0]}年度`,color:'#1a7a52',dash:'dashed'}]:[]),
+      ])}
+      <div class="chart-wrap" style="height:200px;"><canvas id="ch_st_pertech" role="img" aria-label="技師1人当たり件数">技師1人当たり件数</canvas></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <div class="panel-title">スタッフ数 vs 総件数（月別）</div>
+        <div class="chart-wrap" style="height:170px;"><canvas id="ch_st_vol" role="img" aria-label="スタッフ数と総件数">スタッフ数vs件数</canvas></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">月別スタッフ数と1人当たり負荷</div>
+        <div id="load-bars"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">1日平均件数 — 月別年度比較</div>
+      ${legendHTML([
+        {label:`${selFY}年度`,color:'#5b35b0',dash:'solid'},
+        ...(prevFYs.length>0?[{label:`${prevFYs[0]}年度`,color:'#5b35b0',dash:'dashed'}]:[]),
+      ])}
+      <div class="chart-wrap" style="height:160px;"><canvas id="ch_st_avgday" role="img" aria-label="1日平均件数">1日平均件数</canvas></div>
+    </div>
+  `;
+
+  // 技師1人当たり
+  const ptDs = [{label:`${selFY}`,data:perTech,borderColor:'#1a7a52',borderWidth:2.5,pointRadius:4,tension:0.3,fill:false,spanGaps:false}];
+  if (prevPT) ptDs.push({label:`${prevFYs[0]}`,data:prevPT,borderColor:'#1a7a52',borderDash:[5,4],borderWidth:1.5,pointRadius:2,tension:0.3,fill:false,spanGaps:false});
+  mkChart('ch_st_pertech',{type:'line',data:{labels:MONTH_LABELS,datasets:ptDs},
+    options:{...chartDefaults(),scales:{x:{ticks:{font:{size:11},autoSkip:false}},y:{ticks:{font:{size:11},callback:v=>v+'件'}}}}});
+
+  // スタッフ数 vs 総件数
+  mkChart('ch_st_vol',{type:'bar',data:{labels:MONTH_LABELS,datasets:[
+    {label:'総件数',data:grand,backgroundColor:'rgba(37,99,168,0.5)',yAxisID:'y'},
+    {label:'スタッフ数',type:'line',data:staff,borderColor:'#c2410c',borderWidth:2,pointRadius:4,yAxisID:'y2',fill:false,spanGaps:false},
+  ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{
+    x:{ticks:{font:{size:10},autoSkip:false}},
+    y:{ticks:{font:{size:10},callback:v=>v+'件'},position:'left'},
+    y2:{ticks:{font:{size:10},callback:v=>v+'名'},position:'right',grid:{display:false},min:0,max:12}
+  }}});
+
+  // 1日平均
+  const adDs = [{label:`${selFY}`,data:avgDay,borderColor:'#5b35b0',borderWidth:2.5,pointRadius:4,tension:0.3,fill:false,spanGaps:false}];
+  if (prevAvg) adDs.push({label:`${prevFYs[0]}`,data:prevAvg,borderColor:'#5b35b0',borderDash:[5,4],borderWidth:1.5,pointRadius:2,tension:0.3,fill:false,spanGaps:false});
+  mkChart('ch_st_avgday',{type:'line',data:{labels:MONTH_LABELS,datasets:adDs},
+    options:{...chartDefaults(),scales:{x:{ticks:{font:{size:11},autoSkip:false}},y:{min:100,ticks:{font:{size:11},callback:v=>v+'件'}}}}});
+
+  // 負荷バー
+  const loadEl = document.getElementById('load-bars');
+  if (loadEl) {
+    loadEl.innerHTML = MONTH_LABELS.map((lbl,i) => {
+      const s = staff[i], pt = perTech[i];
+      if (!s && !pt) return '';
+      const pct = maxLoad ? Math.round((pt||0)/maxLoad*100) : 0;
+      const isLow = s !== null && s > 0 && s < 8;
+      const barColor = pct > 80 ? '#c2410c' : pct > 65 ? '#92490a' : '#1a7a52';
+      return `<div class="load-item">
+        <span class="load-month">${lbl}</span>
+        <span class="load-staff" style="color:${isLow?'var(--dn)':'var(--text)'};">${s?s+'名':'-'}</span>
+        <div class="load-bar-wrap"><div class="load-bar" style="width:${pct}%;background:${barColor};"></div></div>
+        <span class="load-val" style="color:${isLow?'var(--dn)':'var(--text2)'};">${pt?pt.toFixed(1)+'件':'-'}</span>
+      </div>`;
+    }).join('');
+  }
+}
+
+// ===================== KENSIN TAB =====================
+const KENSIN_KINDS = [
+  { key:'k_sinple', label:'単純撮影', color: CHART_COLORS[0] },
+  { key:'k_ct',     label:'CT',     color: CHART_COLORS[1] },
+  { key:'k_bone',   label:'骨密度', color: CHART_COLORS[3] },
+  { key:'k_ugi',    label:'UGI',    color: CHART_COLORS[4] },
+  { key:'k_mmg',    label:'MMG',    color: CHART_COLORS[2] },
+  { key:'k_mri',    label:'MRI',    color: CHART_COLORS[5] },
+  { key:'k_pet',    label:'PET',    color: CHART_COLORS[6] },
+  { key:'k_us',     label:'超音波', color: CHART_COLORS[7] },
+  { key:'k_total',  label:'合計',   color: '#374151' },
+];
+let currentKensinKind = 'k_sinple';
+
+function renderKensinPills() {
+  const c = document.getElementById('kind-pills-kensin');
+  if (!c) return;
+  c.innerHTML = KENSIN_KINDS.map(k =>
+    `<button class="pill amber${k.key===currentKensinKind?' active':''}" data-key="${k.key}">${k.label}</button>`
+  ).join('');
+  c.querySelectorAll('.pill').forEach(b => b.addEventListener('click', () => {
+    currentKensinKind = b.dataset.key;
+    renderKensinPills();
+    renderKensin();
+  }));
+}
+
+function renderKensin() {
+  var fyEl    = document.getElementById('fy-kensin');
+  var container = document.getElementById('content-kensin');
+  if (!container) return;
+  if (records.length === 0) { container.innerHTML = emptyState(); return; }
+
+  var fys   = getYears();
+  var selFY = updateSelect(fyEl, fys, null, getFYLabel);
+  var prevFYs = fys.filter(function(f){ return f < selFY; }).slice(-2).reverse();
+
+  var kind    = KENSIN_KINDS.find(function(k){ return k.key===currentKensinKind; }) || KENSIN_KINDS[0];
+  var cntKey  = kind.key+'_cnt', amtKey = kind.key+'_amt';
+
+  var curCnt  = fyData(selFY, cntKey);
+  var curAmt  = fyData(selFY, amtKey);
+  var prevCnt = prevFYs.length>0 ? fyData(prevFYs[0], cntKey) : null;
+  var prevAmt = prevFYs.length>0 ? fyData(prevFYs[0], amtKey) : null;
+  var prev2Cnt= prevFYs.length>1 ? fyData(prevFYs[1], cntKey) : null;
+
+  var totalCnt = sum(curCnt), totalAmt = sum(curAmt);
+  var cntCmp = sameMonthTotals(curCnt, prevCnt);
+  var amtCmp = sameMonthTotals(curAmt, prevAmt);
+  var unitPrice  = totalCnt ? totalAmt/totalCnt : 0;
+
+  var diffCnt = prevCnt ? curCnt.map(function(v,i){ return (v!==null&&prevCnt[i]!==null)?v-prevCnt[i]:null; }) : null;
+  var diffAmt = prevAmt ? curAmt.map(function(v,i){ return (v!==null&&prevAmt[i]!==null)?v-prevAmt[i]:null; }) : null;
+
+  var cntDs = [{label:selFY+'年度', data:curCnt, borderColor:kind.color, borderWidth:2.5, pointRadius:4, tension:0.3, fill:false, spanGaps:false}];
+  if (prevCnt) cntDs.push({label:prevFYs[0]+'年度', data:prevCnt, borderColor:kind.color, borderDash:[6,4], borderWidth:2, pointRadius:3, tension:0.3, fill:false, spanGaps:false});
+  if (prev2Cnt) cntDs.push({label:prevFYs[1]+'年度', data:prev2Cnt, borderColor:kind.color, borderDash:[3,3], borderWidth:1.5, pointRadius:2, tension:0.3, fill:false, spanGaps:false});
+
+  // ---- 収入比較用データ ----
+  var revKinds = [
+    {key:'k_sinple_amt', label:'単純', color:'rgba(99,153,34,0.75)'},
+    {key:'k_ct_amt',     label:'CT',   color:'rgba(216,90,48,0.75)'},
+    {key:'k_ugi_amt',    label:'UGI',  color:'rgba(186,117,23,0.75)'},
+    {key:'k_mmg_amt',    label:'MMG',  color:'rgba(127,119,221,0.75)'},
+    {key:'k_mri_amt',    label:'MRI',  color:'rgba(29,158,117,0.75)'},
+    {key:'k_bone_amt',   label:'骨密度',color:'rgba(136,135,128,0.75)'},
+  ];
+
+  // 全年度の月平均収入（万円）を計算
+  function getFYRevAvg(fy) {
+    var recs = records.filter(function(r){ return (r.month>=4?r.year:r.year-1)===fy; });
+    if (!recs.length) return null;
+    var n = recs.length;
+    return revKinds.map(function(k){
+      return recs.reduce(function(s,r){ return s+(r[k.key]||0); },0)/n/10000;
+    });
+  }
+
+  var allFYs   = getYears();
+  var revAvgMap = {};
+  allFYs.forEach(function(fy){ revAvgMap[fy] = getFYRevAvg(fy) || [0,0,0,0,0,0]; });
+
+  // ① 積み上げ棒＋合計折れ線
+  var stackDs = revKinds.map(function(k,i){
+    return {
+      label: k.label,
+      data: allFYs.map(function(fy){ return Math.round(revAvgMap[fy][i]*10)/10; }),
+      backgroundColor: k.color, stack:'s', borderRadius:2
+    };
+  });
+  var totalLine = {
+    label:'合計',
+    data: allFYs.map(function(fy){ return Math.round(revKinds.reduce(function(s,_,i){ return s+revAvgMap[fy][i]; },0)*10)/10; }),
+    type:'line', borderColor:'#185FA5', backgroundColor:'transparent',
+    borderWidth:2.5, pointRadius:4, tension:0.3, fill:false
+  };
+  stackDs.push(totalLine);
+
+  // ② 100%構成比
+  var pctDs = revKinds.map(function(k,i){
+    return {
+      label: k.label,
+      data: allFYs.map(function(fy){
+        var tot = revKinds.reduce(function(s,_,j){ return s+revAvgMap[fy][j]; },0);
+        return tot>0 ? Math.round(revAvgMap[fy][i]/tot*1000)/10 : 0;
+      }),
+      backgroundColor: k.color, stack:'s'
+    };
+  });
+
+  // ③ 前年比レーダー（収入）
+  var radarLabels = revKinds.map(function(k){ return k.label; });
+  function getRevRatio(curFY, prevFY) {
+    var cur = revAvgMap[curFY], prev = revAvgMap[prevFY];
+    if (!cur||!prev) return null;
+    return cur.map(function(v,i){ return prev[i]>0 ? Math.round(v/prev[i]*100) : null; });
+  }
+  var revRatioCur  = prevFYs.length>0 ? getRevRatio(selFY, prevFYs[0]) : null;
+  var revRatioPrev = prevFYs.length>1 ? getRevRatio(prevFYs[0], prevFYs[1]) : null;
+
+  // ④ 種別×年度 前年差棒グラフ
+  var diffFYs = allFYs.slice(1);
+  var diffDs = revKinds.map(function(k,i){
+    return {
+      label: k.label,
+      data: diffFYs.map(function(fy){
+        var prev = allFYs[allFYs.indexOf(fy)-1];
+        return Math.round((revAvgMap[fy][i]-revAvgMap[prev][i])*10)/10;
+      }),
+      backgroundColor: k.color.replace('0.75','0.7'), borderRadius:2
+    };
+  });
+
+  // KPIバッジ
+  var diffBadgeCnt = yoyBadge(cntCmp);
+  var diffBadgeAmt = yoyBadge(amtCmp);
+
+  // 折れ線凡例
+  var lineLg = cntDs.map(function(d,i){
+    return '<span style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);">'
+      +'<span style="display:inline-block;width:18px;border-top:2px '+(i===0?'solid':i===1?'dashed':'dotted')+' '+kind.color+';"></span>'+d.label+'</span>';
+  }).join('');
+
+  // 収入比較の凡例
+  var revLg = revKinds.map(function(k){
+    return '<span style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);">'
+      +'<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+k.color+';"></span>'+k.label+'</span>';
+  }).join('');
+
+  // レーダー凡例
+  var radarLg = ''
+    +(revRatioCur  ?'<span style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);"><span style="display:inline-block;width:18px;border-top:2px solid #185FA5;"></span>'+selFY+' vs '+prevFYs[0]+'</span>':'')
+    +(revRatioPrev ?'<span style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);"><span style="display:inline-block;width:18px;border-top:2px dashed #D85A30;"></span>'+prevFYs[0]+' vs '+prevFYs[1]+'</span>':'');
+
+  // 最高収入年度
+  var maxRevFY = allFYs.reduce(function(best,fy){
+    var t=revKinds.reduce(function(s,_,i){return s+revAvgMap[fy][i];},0);
+    var bt=revKinds.reduce(function(s,_,i){return s+revAvgMap[best][i];},0);
+    return t>bt?fy:best;
+  }, allFYs[0]);
+  var maxRevAmt = Math.round(revKinds.reduce(function(s,_,i){return s+revAvgMap[maxRevFY][i];},0));
+
+  // CT収入比率（選択年度）
+  var ctRatio = (function(){
+    var tot=revKinds.reduce(function(s,_,i){return s+revAvgMap[selFY][i];},0);
+    return tot>0?Math.round(revAvgMap[selFY][1]/tot*1000)/10:0;
+  })();
+  var ctRatioPrev = prevFYs.length>0?(function(){
+    var tot=revKinds.reduce(function(s,_,i){return s+revAvgMap[prevFYs[0]][i];},0);
+    return tot>0?Math.round(revAvgMap[prevFYs[0]][1]/tot*1000)/10:0;
+  })():null;
+  var ctDiff = ctRatioPrev!==null ? Math.round((ctRatio-ctRatioPrev)*10)/10 : null;
+
+  container.innerHTML =
+    // KPI
+    '<div class="kpi-grid">'
+    // 件数・収入とも選んでいる種別の値（前年比も同じ種別で計算しているため、表示をそろえる）
+    +'<div class="kpi"><div class="kpi-label">'+selFY+'年度 '+kind.label+' 件数計</div><div class="kpi-value">'+fmt(totalCnt)+'件</div>'+diffBadgeCnt+'</div>'
+    +'<div class="kpi"><div class="kpi-label">'+selFY+'年度 '+kind.label+' 健診収入</div><div class="kpi-value">'+Math.round(totalAmt/10000)+'万円</div>'+diffBadgeAmt+'</div>'
+    +'<div class="kpi"><div class="kpi-label">最高収入年度</div><div class="kpi-value" style="font-size:15px;">'+maxRevFY+'年度 '+maxRevAmt+'万円/月</div></div>'
+    +'<div class="kpi"><div class="kpi-label">CT収入比率（'+selFY+'年度）</div><div class="kpi-value" style="font-size:18px;">'+ctRatio+'%</div>'
+    +(ctDiff!==null?'<div class="kpi-diff '+(ctDiff>=0?'up':'dn')+'">前年比 '+(ctDiff>=0?'+':'')+ctDiff+'pt</div>':'')+'</div>'
+    +'</div>'
+    // 種別ピル
+    +'<div style="margin-bottom:12px;" id="kensin-pills-wrap"></div>'
+    // 折れ線
+    +'<div class="panel">'
+    +'<div class="panel-title">'+kind.label+'（健診）— 月別件数の年度比較</div>'
+    +'<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">'+lineLg+'</div>'
+    +'<div class="chart-wrap" style="height:200px;"><canvas id="ch_ks_cnt"></canvas></div>'
+    +'</div>'
+    // 収入・差分
+    +'<div class="grid2">'
+    +'<div class="panel"><div class="panel-title">'+kind.label+'（健診）— 月別収入の年度比較（万円）</div>'
+    +'<div class="chart-wrap" style="height:160px;"><canvas id="ch_ks_amt"></canvas></div></div>'
+    +'<div class="panel"><div class="panel-title">前年同月差</div>'
+    +'<div style="font-size:11px;color:var(--text3);margin-bottom:4px;">件数差</div>'
+    +'<div class="chart-wrap" style="height:85px;"><canvas id="ch_ks_dcnt"></canvas></div>'
+    +'<div style="font-size:11px;color:var(--text3);margin:6px 0 4px;">収入差（万円）</div>'
+    +'<div class="chart-wrap" style="height:85px;"><canvas id="ch_ks_damt"></canvas></div>'
+    +'</div></div>'
+    // サマリ表
+    +'<div class="panel"><div class="panel-title">健診種別サマリ — 年度計比較</div>'
+    +'<div style="overflow-x:auto;">'+buildKensinSummaryTable(selFY, prevFYs)+'</div>'
+    +'</div>'
+    // レーダー（サマリの下）
+    +'<div class="grid2" style="margin-top:12px;">'
+    +'<div class="panel">'
+    +'<div class="panel-title">件数：正規化レーダー（年度比較）'
+    +'<span style="font-size:10px;font-weight:400;color:var(--text3);margin-left:6px;">各検査の最大月平均=100%</span></div>'
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;" id="norm-legend-wrap"></div>'
+    +'<div class="chart-wrap" style="height:300px;"><canvas id="ch_ks_radar_norm"></canvas></div>'
+    +'</div>'
+    +'<div class="panel">'
+    +'<div class="panel-title">件数：前年比レーダー（年度比較）'
+    +'<span style="font-size:10px;font-weight:400;color:var(--text3);margin-left:6px;">前年月平均=100・100超は増加</span></div>'
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;" id="ratio-legend-wrap"></div>'
+    +'<div class="chart-wrap" style="height:300px;"><canvas id="ch_ks_radar_cnt_ratio"></canvas></div>'
+    +'</div>'
+    +'</div>'
+    // ---- 収入比較 4グラフ ----
+    +'<div class="panel" style="margin-top:12px;">'
+    +'<div class="panel-title">収入比較：健診種別月平均収入 — 年度推移（万円）'
+    +'<span style="font-size:10px;font-weight:400;color:var(--text3);margin-left:6px;">折れ線=合計</span></div>'
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">'+revLg+'</div>'
+    +'<div class="chart-wrap" style="height:240px;"><canvas id="ch_ks_rev_stack"></canvas></div>'
+    +'</div>'
+    +'<div class="grid2" style="margin-top:0;">'
+    +'<div class="panel">'
+    +'<div class="panel-title">収入比較：種別構成比（年度別）</div>'
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">'+revLg+'</div>'
+    +'<div class="chart-wrap" style="height:220px;"><canvas id="ch_ks_rev_pct"></canvas></div>'
+    +'</div>'
+    +'<div class="panel">'
+    +'<div class="panel-title">収入比較：前年比レーダー'
+    +'<span style="font-size:10px;font-weight:400;color:var(--text3);margin-left:6px;">前年月平均=100</span></div>'
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">'+radarLg+'</div>'
+    +'<div class="chart-wrap" style="height:220px;"><canvas id="ch_ks_rev_radar"></canvas></div>'
+    +'</div>'
+    +'</div>'
+    +'<div class="panel">'
+    +'<div class="panel-title">収入比較：種別×前年差（万円/月平均）</div>'
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">'+revLg+'</div>'
+    +'<div class="chart-wrap" style="height:180px;"><canvas id="ch_ks_rev_diff"></canvas></div>'
+    +'</div>';
+
+  // 種別ピル
+  renderKensinPills();
+
+  // ---- 件数系チャート ----
+  mkChart('ch_ks_cnt',{type:'line',data:{labels:MONTH_LABELS,datasets:cntDs},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{ticks:{font:{size:11},autoSkip:false}},y:{ticks:{font:{size:11},callback:function(v){return v+'件';}}}}}});
+
+  var amtDs2 = [{data:curAmt.map(function(v){return v?Math.round(v/10000):null;}), backgroundColor:'rgba(146,73,10,0.65)', borderRadius:3}];
+  if (prevAmt) amtDs2.push({data:prevAmt.map(function(v){return v?Math.round(v/10000):null;}), backgroundColor:'rgba(180,178,169,0.55)', borderRadius:3});
+  mkChart('ch_ks_amt',{type:'bar',data:{labels:MONTH_LABELS,datasets:amtDs2},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{ticks:{font:{size:10},autoSkip:false}},y:{ticks:{font:{size:10},callback:function(v){return v+'万';}}}}}});
+
+  if (diffCnt) mkChart('ch_ks_dcnt',{type:'bar',data:{labels:MONTH_LABELS,datasets:[{data:diffCnt,
+    backgroundColor:diffCnt.map(function(v){return v===null?'transparent':v>=0?'rgba(26,122,82,0.65)':'rgba(153,27,27,0.65)';}),borderRadius:2}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{ticks:{font:{size:9},autoSkip:false}},y:{ticks:{font:{size:9},callback:function(v){return (v>0?'+':'')+v;}}}}}});
+
+  if (diffAmt) mkChart('ch_ks_damt',{type:'bar',data:{labels:MONTH_LABELS,datasets:[{
+    data:diffAmt.map(function(v){return v===null?null:Math.round(v/10000);}),
+    backgroundColor:diffAmt.map(function(v){return v===null?'transparent':v>=0?'rgba(26,122,82,0.65)':'rgba(153,27,27,0.65)';}),borderRadius:2}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{ticks:{font:{size:9},autoSkip:false}},y:{ticks:{font:{size:9},callback:function(v){return (v>0?'+':'')+v+'万';}}}}}});
+
+  // ---- 件数レーダー ----
+  var cntRadarKinds = [
+    {key:'k_sinple_cnt',label:'単純'},{key:'k_ct_cnt',label:'CT'},
+    {key:'k_bone_cnt',label:'骨密度'},{key:'k_ugi_cnt',label:'UGI'},
+    {key:'k_mmg_cnt',label:'MMG'},{key:'k_mri_cnt',label:'MRI'},
+  ];
+  var cntRadarLabels = cntRadarKinds.map(function(k){return k.label;});
+
+  function getCntAvg(fy) {
+    var recs = records.filter(function(r){return (r.month>=4?r.year:r.year-1)===fy;});
+    if(!recs.length) return null;
+    var n=recs.length;
+    return cntRadarKinds.map(function(k){return recs.reduce(function(s,r){return s+(r[k.key]||0);},0)/n;});
+  }
+  var cntAvgMap={};
+  allFYs.forEach(function(fy){cntAvgMap[fy]=getCntAvg(fy)||cntRadarKinds.map(function(){return 0;});});
+
+  var maxCntAvg = cntRadarKinds.map(function(_,i){return Math.max.apply(null,allFYs.map(function(fy){return cntAvgMap[fy][i]||0;}));});
+  function normCntAvg(fy){
+    var a=cntAvgMap[fy]; if(!a) return null;
+    return a.map(function(v,i){return maxCntAvg[i]>0?Math.round(v/maxCntAvg[i]*100):0;});
+  }
+
+  var normLegEl = document.getElementById('norm-legend-wrap');
+  if(normLegEl) {
+    var nItems = [selFY].concat(prevFYs);
+    var nColors = ['#185FA5','#D85A30','#888'];
+    var nDashes = ['solid','dashed','dotted'];
+    normLegEl.innerHTML = nItems.map(function(fy,i){
+      return '<span style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);">'
+        +'<span style="display:inline-block;width:18px;border-top:2px '+nDashes[i]+' '+nColors[i]+';"></span>'+fy+'年度</span>';
+    }).join('');
+  }
+
+  var normDs2=[];
+  var normColors=['#185FA5','#D85A30','#888'];
+  var normDashes=[[],[5,3],[3,3]];
+  [selFY].concat(prevFYs).forEach(function(fy,i){
+    var nd=normCntAvg(fy); if(!nd) return;
+    normDs2.push({data:nd,borderColor:normColors[i],backgroundColor:hex2rgba(normColors[i],0.12),
+      borderWidth:i===0?2:1.5,pointRadius:i===0?3:2,borderDash:normDashes[i]});
+  });
+  if(normDs2.length>0) mkChart('ch_ks_radar_norm',{type:'radar',data:{labels:cntRadarLabels,datasets:normDs2},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{r:{min:0,max:100,ticks:{font:{size:9},backdropColor:'transparent',stepSize:25,callback:function(v){return v+'%';}},
+        pointLabels:{font:{size:11}},grid:{color:'rgba(128,128,128,0.2)'},angleLines:{color:'rgba(128,128,128,0.25)'}}}}});
+
+  function getCntRatio(curFY,prevFY){
+    var cur=cntAvgMap[curFY],prev=cntAvgMap[prevFY]; if(!cur||!prev) return null;
+    return cur.map(function(v,i){return prev[i]>0?Math.round(v/prev[i]*100):null;});
+  }
+  var ratioLegEl=document.getElementById('ratio-legend-wrap');
+  if(ratioLegEl){
+    var rItems=prevFYs.length>0?[[selFY,prevFYs[0],'#185FA5','solid']]:[];
+    if(prevFYs.length>1) rItems.push([prevFYs[0],prevFYs[1],'#D85A30','dashed']);
+    ratioLegEl.innerHTML=rItems.map(function(it){
+      return '<span style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);">'
+        +'<span style="display:inline-block;width:18px;border-top:2px '+it[3]+' '+it[2]+';"></span>'+it[0]+' vs '+it[1]+'</span>';
+    }).join('');
+  }
+  var cntRatioDs=[];
+  if(prevFYs.length>0){var cr=getCntRatio(selFY,prevFYs[0]);if(cr)cntRatioDs.push({data:cr,borderColor:'#185FA5',backgroundColor:'rgba(24,95,165,0.12)',borderWidth:2,pointRadius:3});}
+  if(prevFYs.length>1){var cr2=getCntRatio(prevFYs[0],prevFYs[1]);if(cr2)cntRatioDs.push({data:cr2,borderColor:'#D85A30',backgroundColor:'rgba(216,90,48,0.10)',borderWidth:1.5,pointRadius:2,borderDash:[5,3]});}
+  if(cntRatioDs.length>0){
+    var allRV=cntRatioDs.reduce(function(a,d){return a.concat(d.data.filter(function(v){return v!==null;}));},[]);
+    var rmx=Math.min(200,Math.ceil(Math.max.apply(null,allRV)/25)*25+25);
+    mkChart('ch_ks_radar_cnt_ratio',{type:'radar',data:{labels:cntRadarLabels,datasets:cntRatioDs},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+        scales:{r:{min:0,max:rmx,ticks:{font:{size:9},backdropColor:'transparent',stepSize:25},
+          pointLabels:{font:{size:11}},grid:{color:'rgba(128,128,128,0.2)'},angleLines:{color:'rgba(128,128,128,0.25)'}}}}});
+  }
+
+  // ---- 収入比較 4グラフ ----
+  var fyLabels = allFYs.map(function(fy){return String(fy);});
+
+  // ① 積み上げ棒＋合計折れ線
+  mkChart('ch_ks_rev_stack',{type:'bar',data:{labels:fyLabels,datasets:stackDs},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{stacked:true,ticks:{font:{size:11}}},y:{stacked:true,ticks:{font:{size:11},callback:function(v){return v+'万';}}}}}});
+
+  // ② 100%構成比
+  mkChart('ch_ks_rev_pct',{type:'bar',data:{labels:fyLabels,datasets:pctDs},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{stacked:true,ticks:{font:{size:11}}},y:{stacked:true,min:0,max:100,ticks:{font:{size:10},callback:function(v){return v+'%';}}}}}});
+
+  // ③ 前年比レーダー（収入）
+  if(revRatioCur||revRatioPrev){
+    var revRadarDs=[];
+    if(revRatioCur)  revRadarDs.push({data:revRatioCur, borderColor:'#185FA5',backgroundColor:'rgba(24,95,165,0.12)',borderWidth:2,pointRadius:3});
+    if(revRatioPrev) revRadarDs.push({data:revRatioPrev,borderColor:'#D85A30',backgroundColor:'rgba(216,90,48,0.10)',borderWidth:1.5,pointRadius:2,borderDash:[5,3]});
+    var allRevRV=revRadarDs.reduce(function(a,d){return a.concat(d.data.filter(function(v){return v!==null;}));},[]);
+    var revRmx=Math.min(200,Math.ceil(Math.max.apply(null,allRevRV)/25)*25+25);
+    mkChart('ch_ks_rev_radar',{type:'radar',data:{labels:radarLabels,datasets:revRadarDs},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+        scales:{r:{min:0,max:revRmx,ticks:{font:{size:9},backdropColor:'transparent',stepSize:25},
+          pointLabels:{font:{size:11}},grid:{color:'rgba(128,128,128,0.2)'},angleLines:{color:'rgba(128,128,128,0.25)'}}}}});
+  }
+
+  // ④ 種別×前年差棒グラフ
+  var diffFYLabels=allFYs.slice(1).map(function(fy,i){return allFYs[i]+'→'+fy;});
+  mkChart('ch_ks_rev_diff',{type:'bar',data:{labels:diffFYLabels,datasets:diffDs},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:true,position:'bottom',labels:{font:{size:10},boxWidth:10,padding:6}}},
+      scales:{x:{ticks:{font:{size:10}},grid:{display:false}},
+        y:{ticks:{font:{size:10},callback:function(v){return (v>0?'+':'')+v+'万';}}}}}});
+}
+
+
+function buildKensinSummaryTable(selFY, prevFYs) {
+  // 前年度と比べるときは、両年度ともデータがある月だけで合計する（件数・収入とも同じ月で比べる）
+  const prevFY = prevFYs.length>0 ? prevFYs[0] : null;
+  const cmpOf = key => prevFY!==null ? sameMonthTotals(fyData(selFY, key), fyData(prevFY, key)) : null;
+  const basis = cmpOf('k_total_cnt');
+  const rows = KENSIN_KINDS.filter(k=>k.key!=='k_total').map(kind => {
+    const cmpC = cmpOf(kind.key+'_cnt'), cmpA = cmpOf(kind.key+'_amt');
+    const c = cmpC ? cmpC.cur : sum(fyData(selFY, kind.key+'_cnt'));
+    const a = cmpA ? cmpA.cur : sum(fyData(selFY, kind.key+'_amt'));
+    const pc = cmpC ? cmpC.prev : null;
+    const pa = cmpA ? cmpA.prev : null;
+    const dc = pc!==null ? c-pc : null;
+    const da = pa!==null ? a-pa : null;
+    return `<tr>
+      <td>${kind.label}</td>
+      <td>${fmt(c)}</td>
+      <td style="color:var(--text3);">${pc!==null?fmt(pc):'-'}</td>
+      <td class="${dc===null?'':dc>=0?'up':'dn'}">${dc===null?'-':(dc>=0?'+':'')+fmt(dc)}</td>
+      <td>${(a/10000).toFixed(0)}万円</td>
+      <td style="color:var(--text3);">${pa!==null?(pa/10000).toFixed(0)+'万円':'-'}</td>
+      <td class="${da===null?'':da>=0?'up':'dn'}">${da===null?'-':(da>=0?'+':'')+Math.round(da/10000)+'万円'}</td>
+    </tr>`;
+  }).join('');
+  const note = basis && basis.months.length < 12
+    ? `<div style="font-size:11px;color:var(--text3);margin-top:6px;">件数・収入は両年度とも ${monthsLabel(basis.months)} の合計で比較（データがそろっている月のみ）</div>`
+    : '';
+  return `<table class="data-table">
+    <thead><tr>
+      <th style="text-align:left;">種別</th>
+      <th>${selFY}件数</th><th>${prevFYs[0]||''}件数</th><th>件数差</th>
+      <th>${selFY}収入</th><th>${prevFYs[0]||''}収入</th><th>収入差</th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table>${note}`;
+}
+
+// ===================== HELPERS =====================
+function renderOverview() {
+  var fyEl    = document.getElementById('fy-overview');
+  var inoutEl = document.getElementById('inout-overview');
+  var container = document.getElementById('content-overview');
+  if (!container) return;
+  if (records.length === 0) { container.innerHTML = emptyState(); return; }
+
+  var fys   = getYears();
+  var selFY = updateSelect(fyEl, fys, null, getFYLabel);
+  var inout = inoutEl ? inoutEl.value : 'total';
+  var prevFYs = fys.filter(function(f){ return f < selFY; }).slice(-2).reverse();
+
+  var smKinds = INSPECTION_KINDS.filter(function(k){ return k.key !== 'grand_total'; });
+
+  // 凡例
+  var lgHTML = '<span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text2);">'
+    +'<span style="display:inline-block;width:22px;border-top:2.5px solid #2563a8;"></span>'+selFY+'年度</span>';
+  if (prevFYs[0]!==undefined) lgHTML += '<span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text2);">'
+    +'<span style="display:inline-block;width:22px;border-top:2px dashed #888;"></span>'+prevFYs[0]+'年度</span>';
+  if (prevFYs[1]!==undefined) lgHTML += '<span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text2);">'
+    +'<span style="display:inline-block;width:22px;border-top:1.5px dotted #bbb;"></span>'+prevFYs[1]+'年度</span>';
+
+  // カード生成
+  var cards = smKinds.map(function(k){
+    return '<div class="panel" style="margin-bottom:0;">'
+      +'<div class="panel-title">'+k.label+'</div>'
+      +'<div class="chart-wrap" style="height:180px;"><canvas id="ov_'+k.key+'"></canvas></div>'
+      +'</div>';
+  }).join('');
+
+  container.innerHTML =
+    '<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px;padding:12px 0;">' + lgHTML + '</div>'
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;">'
+    + cards + '</div>';
+
+  // 各種別のグラフ描画
+  smKinds.forEach(function(k){
+    var ds = [{data:fyData(selFY,getInoutKey(k,inout)), borderColor:k.color||'#2563a8',
+      borderWidth:2.5, pointRadius:3, tension:0.3, fill:false, spanGaps:false}];
+    if (prevFYs[0]!==undefined)
+      ds.push({data:fyData(prevFYs[0],getInoutKey(k,inout)), borderColor:'#888',
+        borderDash:[6,4], borderWidth:2, pointRadius:2.5, tension:0.3, fill:false, spanGaps:false});
+    if (prevFYs[1]!==undefined)
+      ds.push({data:fyData(prevFYs[1],getInoutKey(k,inout)), borderColor:'#bbb',
+        borderDash:[3,3], borderWidth:1.5, pointRadius:2, tension:0.3, fill:false, spanGaps:false});
+
+    mkChart('ov_'+k.key, {
+      type:'line', data:{labels:MONTH_LABELS, datasets:ds},
+      options:{
+        responsive:true, maintainAspectRatio:false,
+        plugins:{legend:{display:false}},
+        scales:{
+          x:{ticks:{font:{size:10}, autoSkip:false, maxRotation:0}},
+          y:{ticks:{font:{size:10}, maxTicksLimit:5,
+              callback:function(v){return v>=1000?(v/1000).toFixed(1)+'k':String(v);}},
+             grid:{color:'rgba(128,128,128,0.1)'}}
+        }
+      }
+    });
+  });
+}
+
+
+function emptyState() {
+  return `<div class="empty">
+    <div class="empty-icon">📂</div>
+    <div class="empty-title">データがありません</div>
+    <div class="empty-sub">Dropbox のデータを確認してください</div>
+  </div>`;
+}
+
+function updateSelect(el, values, currentVal, labelFn) {
+  if (!el) return values[values.length-1];
+  const prev = currentVal || el.value;
+  // 最新年度を優先選択（prevが有効な値でない場合）
+  const preferred = values.includes(parseInt(prev)) ? String(parseInt(prev)) : String(values[values.length-1]);
+  el.innerHTML = values.map(v=>`<option value="${v}"${String(v)===preferred?'selected':''}>${labelFn?labelFn(v):v}</option>`).join('');
+  // DOMに反映後に実際の選択値を返す
+  return parseInt(el.value) || values[values.length-1];
+}
+
+function renderAll() {
+  renderInspection();
+  renderFinance();
+  renderStaff();
+  renderKensin();
+  updateDataCount();
+}
+
+function updateDataCount() {
+  const el = document.getElementById('dataCount');
+  if (el) el.textContent = records.length ? `${records.length}か月分` : 'データなし';
+}
+
+// ===================== DROPBOX =====================
+// 秘密の鍵は使わない（PKCE）。APP_KEY は公開してよい番号
+const APP_KEY = 'wffc47pgsx30tx9';
+const DATA_PATH = '/sample_records_v1.json';
+const TOKEN = 'ipad_viewer_token', PKCE = 'ipad_viewer_pkce';
+// iMac での表示確認用。?demo=1 を付けると、Dropbox を使わず隣の架空データを読む（公開先では働かない）
+const DEMO = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('demo');
+const REDIRECT = location.origin + location.pathname.replace(/[^/]*$/, '');
+
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const randomText = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
+
+async function login() {
+  if (!APP_KEY) throw new Error('Dropbox のアプリ登録がまだです（App key が未設定）');
+  const verifier = randomText(), state = randomText();
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  sessionStorage.setItem(PKCE, JSON.stringify({verifier, state}));
+  location.assign('https://www.dropbox.com/oauth2/authorize?' + new URLSearchParams({
+    client_id: APP_KEY, response_type: 'code', redirect_uri: REDIRECT, state,
+    code_challenge: b64url(new Uint8Array(hash)), code_challenge_method: 'S256',
+    token_access_type: 'online', scope: 'files.content.read',
+  }));
+}
+
+// Dropbox から戻ってきたときの続き。戻りでなければ何もしない
+async function finishLogin() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('code') && !q.has('error')) return;
+  const saved = JSON.parse(sessionStorage.getItem(PKCE) || 'null');
+  sessionStorage.removeItem(PKCE);
+  history.replaceState(null, '', location.pathname);
+  if (!saved || saved.state !== q.get('state')) throw new Error('ログインの続きを確認できませんでした。もう一度ログインしてください');
+  if (q.has('error')) throw new Error('ログインが取り消されました');
+  const res = await fetch('https://api.dropboxapi.com/oauth2/token', {method: 'POST', body: new URLSearchParams({
+    grant_type: 'authorization_code', code: q.get('code'), client_id: APP_KEY, redirect_uri: REDIRECT, code_verifier: saved.verifier,
+  })});
+  if (!res.ok) throw new Error('ログインに失敗しました（' + res.status + '）');
+  sessionStorage.setItem(TOKEN, (await res.json()).access_token);
+}
+
+function checkRecords(list) {
+  const ok = Array.isArray(list) && list.length && list.every(r => r && Number.isInteger(r.year) && Number.isInteger(r.month)
+    && Object.values(r).every(v => v === null || typeof v === 'number' || typeof v === 'boolean'));
+  if (!ok) throw new Error('データの形が想定と違います');
+  return list;
+}
+
+async function loadRecords() {
+  let res;
+  if (DEMO) res = await fetch('sample_records_v1.json', {cache: 'no-store'});
+  else res = await fetch('https://content.dropboxapi.com/2/files/download', {method: 'POST', headers: {
+    'Authorization': 'Bearer ' + sessionStorage.getItem(TOKEN), 'Dropbox-API-Arg': JSON.stringify({path: DATA_PATH}),
+  }});
+  if (res.status === 401) { sessionStorage.removeItem(TOKEN); throw new Error('ログインの期限が切れました。もう一度ログインしてください'); }
+  if (res.status === 409) throw new Error('Dropbox の専用フォルダに ' + DATA_PATH.slice(1) + ' が見つかりません');
+  if (!res.ok) throw new Error('データを読めませんでした（' + res.status + '）');
+  records = checkRecords(await res.json());
+}
+
+// ===================== TABS =====================
+let currentTab = 'inspection';
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentTab = btn.dataset.tab;
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.tab-content').forEach(c=>c.style.display='none');
+    document.getElementById('tab'+currentTab.charAt(0).toUpperCase()+currentTab.slice(1)).style.display='';
+    renderCurrentTab();
+  });
+});
+
+function renderCurrentTab() {
+  if (currentTab==='inspection') renderInspection();
+  else if (currentTab==='finance') renderFinance();
+  else if (currentTab==='staff') renderStaff();
+  else if (currentTab==='kensin') renderKensin();
+  else if (currentTab==='overview') renderOverview();
+}
+
+// セレクト変更時に再描画
+
+['fy-inspection','inout-inspection','fy-finance','fy-staff','fy-kensin','fy-overview','inout-overview'].forEach(id=>{
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('change', renderCurrentTab);
+});
+
+// ===================== INIT =====================
+function show(ok, msg) {
+  document.getElementById('login').hidden = ok;
+  for (const id of ['viewer', 'reloadBtn']) document.getElementById(id).hidden = !ok;
+  document.getElementById('logoutBtn').hidden = !sessionStorage.getItem(TOKEN);
+  document.getElementById('loginBtn').textContent = sessionStorage.getItem(TOKEN) ? 'もう一度読み込む' : 'Dropboxにログイン';
+  document.getElementById('loginMsg').textContent = msg || '';
+}
+
+async function openViewer() {
+  try {
+    await finishLogin();
+    if (!DEMO && !sessionStorage.getItem(TOKEN)) { show(false); return; }
+    await loadRecords();
+    show(true);
+    renderInspectionPills();
+    renderKensinPills();
+    renderAll();
+    renderCurrentTab();
+  } catch (e) {
+    show(false, e instanceof TypeError ? '通信できませんでした。接続を確かめてください' : e.message);
+  }
+}
+
+document.getElementById('loginBtn').addEventListener('click', () => {
+  if (sessionStorage.getItem(TOKEN)) openViewer(); else login().catch(e => show(false, e.message));
+});
+document.getElementById('reloadBtn').addEventListener('click', openViewer);
+document.getElementById('logoutBtn').addEventListener('click', () => { sessionStorage.removeItem(TOKEN); records = []; location.reload(); });
+openViewer();
+
+</script>
+</body>
+</html>
