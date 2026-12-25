@@ -9,6 +9,8 @@
 <meta name="robots" content="noindex">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="JARVIS">
+<link rel="apple-touch-icon" href="icon_v1.png">
+<link rel="icon" href="icon_v1.png">
 <style>
 :root{color-scheme:light;--ink:#000;--sub:#6b6b6b;--line:#c4c4c4;--shade:#d9d9d9;}
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -39,6 +41,7 @@ body.in{grid-template-columns:240px minmax(0,1fr);}
 <body>
 <nav class="menu" id="menu" aria-label="機能" hidden>
   <a class="key" data-page="gyomu.html" href="gyomu.html"><b>業務解析</b><span>業務量・診療科別</span><span id="upto"></span></a>
+  <a class="key" data-page="equip.html" href="equip.html"><b>機器</b><span>装置一覧・修理・点検</span><span id="equipUpto"></span></a>
 </nav>
 <main class="scope">
   <h1 class="corner tl">JARVIS</h1><span class="corner br">閲覧のみ</span>
@@ -65,6 +68,7 @@ function show(msg, isError) {
   $('msg').textContent = msg || '';
   $('msg').classList.toggle('err', !!isError);
 }
+DEMO_FILES['equip_latest.json'] = 'sample_equip_v1.json';
 async function start() {
   const kept = sessionStorage.getItem(HOME_MSG);
   sessionStorage.removeItem(HOME_MSG);
@@ -72,9 +76,15 @@ async function start() {
     await finishLogin();
     show(kept, !!kept);
     if (!loggedIn()) return;
-    const {records} = checkRecords(await download('records_latest.json'));
-    const last = records[records.length - 1];
-    $('upto').textContent = `${last.year}年${last.month}月まで`;
+    const [gyomu, equip] = await Promise.allSettled([download('records_latest.json').then(checkRecords), download('equip_latest.json')]);
+    if (gyomu.value) {
+      const last = gyomu.value.records.at(-1);
+      $('upto').textContent = `${last.year}年${last.month}月まで`;
+    }
+    const at = equip.value && /^(\d{4})-(\d\d)-(\d\d)T/.exec(equip.value.exported_at);
+    if (at) $('equipUpto').textContent = `${+at[1]}年${+at[2]}月${+at[3]}日時点`;
+    const failed = gyomu.reason || equip.reason;
+    if (failed) throw failed;
   } catch (e) { show(errorText(e), true); }
 }
 $('loginBtn').onclick = () => login().catch(e => show(errorText(e), true));
