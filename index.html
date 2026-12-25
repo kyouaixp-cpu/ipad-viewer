@@ -864,7 +864,7 @@ function renderStaff() {
       const s = staff[i], pt = perTech[i];
       if (!s && !pt) return '';
       const pct = maxLoad ? Math.round((pt||0)/maxLoad*100) : 0;
-      const isLow = s !== null && s > 0 && s < 8;
+      const isLow = s !== null && s > 0 && s < lowStaffUnder;
       const barColor = pct > 80 ? '#c2410c' : pct > 65 ? '#92490a' : '#1a7a52';
       return `<div class="load-item">
         <span class="load-month">${lbl}</span>
