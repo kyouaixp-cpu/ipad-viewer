@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>名刺</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<style>
+:root{color-scheme:light dark;--bg:#f6f6f4;--card:#fff;--line:#d9d9d4;--text:#1f1f1d;--sub:#6b6b66;--acc:#1a5fb4}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1c1a;--card:#262624;--line:#3d3d3a;--text:#ececea;--sub:#a3a39d;--acc:#7db3f0}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,"Hiragino Sans",sans-serif}
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0}
+h1{font-size:17px;margin:0;font-weight:600}
+.back{display:inline-flex;align-items:center;min-height:44px;color:var(--acc);text-decoration:none;white-space:nowrap}
+#st{margin-left:auto;font-size:13px;color:var(--sub)}
+main{max-width:980px;margin:0 auto;padding:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+button.b{font:inherit;min-height:44px;padding:7px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer}
+input{font:inherit;font-size:16px;min-height:44px;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px;width:100%;margin-bottom:12px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--sub);font-weight:500;font-size:12px;padding:8px;border-bottom:1px solid var(--line)}
+td{padding:4px 8px;height:44px;border-bottom:1px solid var(--line);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+tbody tr{cursor:pointer}
+td button{all:unset;color:var(--acc);cursor:pointer}
+td button:focus-visible{outline:2px solid var(--acc)}
+.sub{color:var(--sub);font-size:13px;text-align:right;margin-top:8px}
+.empty{text-align:center;color:var(--sub);padding:48px 0}
+dl{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px 8px;margin:16px 4px;font-size:16px}
+dt{color:var(--sub);font-size:13px;padding-top:2px}
+dd{margin:0;overflow-wrap:anywhere;white-space:pre-line;-webkit-user-select:text;user-select:text}
+dd a{color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <a class="back" data-page="./" href="./">← 戻る</a>
+  <h1>名刺</h1>
+  <span id="st" role="status"></span>
+  <button id="reload" class="b">読み直す</button>
+</header>
+<main>
+  <section id="list" hidden>
+    <input id="q" type="search" placeholder="会社名・氏名・メモなどで検索" aria-label="検索">
+    <div class="card"><table><thead><tr><th style="width:38%">会社名</th><th style="width:20%">氏名</th><th style="width:20%">役職</th><th>取り込み日</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="sub" id="count"></div>
+  </section>
+  <section id="detail" class="card" hidden></section>
+</main>
+<script src="lib/dropbox_v1.js"></script>
+<script>
+DEMO_FILES['card_latest.json'] = 'sample_card_v1.json';
+const LABELS = [['company', '会社名'], ['department', '部署'], ['title', '役職'], ['name', '氏名'], ['furigana', 'ふりがな'], ['tel', '電話'], ['mobile', '携帯'], ['fax', 'FAX'], ['email', 'メール'], ['address', '住所'], ['url', 'URL'], ['memo', 'メモ'], ['date', '取り込み日']];
+const AWAY_LIMIT = 10 * 60 * 1000; // これ以上離れたら、内容を消してログインし直してもらう
+const $ = id => document.getElementById(id);
+let cards = [], leftAt = null;
+
+function el(tag, attrs, ...kids) {
+  const e = Object.assign(document.createElement(tag), attrs);
+  e.append(...kids);
+  return e;
+}
+
+async function load() {
+  if (!loggedIn()) { goHome(); return; }
+  $('st').textContent = '読み込み中…';
+  try {
+    const data = await download('card_latest.json');
+    const ok = data && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(data.exported_at) && Array.isArray(data.cards)
+      && data.cards.every(c => c && LABELS.every(([k]) => typeof c[k] === 'string'));
+    if (!ok) throw new Error('データの形が想定と違います');
+    // 新しい順。同じ日なら、後から登録したものを上に
+    cards = data.cards.map((c, i) => [c, i]).sort((a, b) => b[0].date.localeCompare(a[0].date) || b[1] - a[1]).map(x => x[0]);
+    $('st').textContent = data.exported_at.slice(0, 16).replace('T', ' ').replaceAll('-', '/') + ' 時点';
+    showList();
+  } catch (e) {
+    if (e.expired) { goHome(e.message); return; }
+    $('st').textContent = errorText(e);
+  }
+}
+
+function drawRows() {
+  const w = $('q').value.trim().toLowerCase();
+  const found = cards.filter(c => !w || Object.values(c).join(' ').toLowerCase().includes(w));
+  $('rows').replaceChildren(...found.map(c => el('tr', {onclick: () => showDetail(c)},
+    el('td', {}, el('button', {type: 'button'}, c.company || '（会社名なし）')), el('td', {}, c.name), el('td', {}, c.title), el('td', {}, c.date))));
+  if (!found.length) $('rows').append(el('tr', {}, el('td', {colSpan: 4, className: 'empty'}, '該当する名刺がありません')));
+  $('count').textContent = `${found.length}件`;
+}
+
+function showList() {
+  $('detail').hidden = true;
+  $('detail').replaceChildren();
+  $('list').hidden = false;
+  drawRows();
+}
+
+function showDetail(c) {
+  const y = scrollY;
+  const value = (k, v) => k === 'email' && /^[^\s@?&]+@[^\s@?&]+$/.test(v) ? el('a', {href: 'mailto:' + v}, v) : v;
+  $('detail').replaceChildren(
+    el('button', {type: 'button', className: 'b', onclick: () => { showList(); scrollTo(0, y); }}, '← 一覧に戻る'),
+    el('dl', {}, ...LABELS.filter(([k]) => c[k]).flatMap(([k, label]) => [el('dt', {}, label), el('dd', {}, value(k, c[k]))])));
+  $('list').hidden = true;
+  $('detail').hidden = false;
+  scrollTo(0, 0);
+}
+
+function checkAway() {
+  if (document.visibilityState === 'hidden') { leftAt ??= Date.now(); return; }
+  if (leftAt && Date.now() - leftAt >= AWAY_LIMIT) {
+    cards = [];
+    document.querySelector('main').replaceChildren();
+    logout();
+    goHome('しばらく離れていたので、ログインし直してください');
+  }
+  leftAt = null;
+}
+document.addEventListener('visibilitychange', checkAway);
+addEventListener('pageshow', checkAway);
+$('q').addEventListener('input', drawRows);
+$('reload').addEventListener('click', load);
+load();
+</script>
+</body>
+</html>

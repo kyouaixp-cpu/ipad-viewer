@@ -42,6 +42,7 @@ body.in{grid-template-columns:240px minmax(0,1fr);}
 <nav class="menu" id="menu" aria-label="機能" hidden>
   <a class="key" data-page="gyomu.html" href="gyomu.html"><b>業務解析</b><span>業務量・診療科別</span><span id="upto"></span></a>
   <a class="key" data-page="equip.html" href="equip.html"><b>機器</b><span>装置一覧・修理・点検</span><span id="equipUpto"></span></a>
+  <a class="key" data-page="card.html" href="card.html"><b>名刺</b><span id="cardCount">一覧・検索</span><span id="cardUpto"></span></a>
 </nav>
 <main class="scope">
   <h1 class="corner tl">JARVIS</h1><span class="corner br">閲覧のみ</span>
@@ -69,6 +70,8 @@ function show(msg, isError) {
   $('msg').classList.toggle('err', !!isError);
 }
 DEMO_FILES['equip_latest.json'] = 'sample_equip_v1.json';
+DEMO_FILES['card_latest.json'] = 'sample_card_v1.json';
+const dayOf = data => (([, y, m, d]) => `${+y}年${+m}月${+d}日時点`)(/^(\d{4})-(\d\d)-(\d\d)T/.exec(data.exported_at));
 async function start() {
   const kept = sessionStorage.getItem(HOME_MSG);
   sessionStorage.removeItem(HOME_MSG);
@@ -76,14 +79,17 @@ async function start() {
     await finishLogin();
     show(kept, !!kept);
     if (!loggedIn()) return;
-    const [gyomu, equip] = await Promise.allSettled([download('records_latest.json').then(checkRecords), download('equip_latest.json')]);
+    const [gyomu, equip, card] = await Promise.allSettled([download('records_latest.json').then(checkRecords), download('equip_latest.json'), download('card_latest.json')]);
     if (gyomu.value) {
       const last = gyomu.value.records.at(-1);
       $('upto').textContent = `${last.year}年${last.month}月まで`;
     }
-    const at = equip.value && /^(\d{4})-(\d\d)-(\d\d)T/.exec(equip.value.exported_at);
-    if (at) $('equipUpto').textContent = `${+at[1]}年${+at[2]}月${+at[3]}日時点`;
-    const failed = gyomu.reason || equip.reason;
+    if (equip.value) $('equipUpto').textContent = dayOf(equip.value);
+    if (card.value) {
+      $('cardCount').textContent = `${card.value.cards.length}件`;
+      $('cardUpto').textContent = dayOf(card.value);
+    }
+    const failed = gyomu.reason || equip.reason || card.reason;
     if (failed) throw failed;
   } catch (e) { show(errorText(e), true); }
 }
