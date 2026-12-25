@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>診療科別</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<script src="lib/chart-4.4.1.umd.js"></script>
+<style>
+:root {
+  --bg: #f5f4f0; --surface: #ffffff; --surface2: #f0ede8;
+  --border: rgba(0,0,0,0.08); --border2: rgba(0,0,0,0.14);
+  --text: #1a1917; --text2: #6b6860; --text3: #9e9b94;
+  --blue: #2563a8; --blue-l: #dbeafe; --green: #1a7a52; --amber: #92490a; --amber-l: #fef3c7; --red: #991b1b;
+  --heat: 37,99,168;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141412; --surface: #1e1d1b; --surface2: #262522;
+    --border: rgba(255,255,255,0.08); --border2: rgba(255,255,255,0.14);
+    --text: #f0ede8; --text2: #a09d96; --text3: #6b6860;
+    --blue: #60a5fa; --blue-l: #1e3a5f; --green: #34d399; --amber: #fbbf24; --amber-l: #3a2d0a; --red: #f87171;
+    --heat: 96,165,250;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; }
+header { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--border2); padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+header h1 { font-size: 16px; margin: 0; }
+header .sub { color: var(--text2); font-size: 12px; }
+.spacer { flex: 1; }
+#tabs { display: flex; gap: 4px; padding: 0 20px; background: var(--surface); border-bottom: 1px solid var(--border); }
+#tabs button { border: 0; background: none; color: var(--text2); padding: 10px 16px; font: inherit; cursor: pointer; border-bottom: 3px solid transparent; }
+#tabs button.on { color: var(--blue); border-bottom-color: var(--blue); font-weight: 600; }
+main { padding: 16px 20px 40px; max-width: 1400px; margin: 0 auto; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+.panel h2 { font-size: 14px; margin: 0 0 10px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 14px; }
+.controls label { color: var(--text2); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+select, input[type=number], input[type=text] { font: inherit; padding: 4px 8px; border: 1px solid var(--border2); border-radius: 6px; background: var(--surface); color: var(--text); }
+select { max-width: 360px; }
+.seg { display: inline-flex; border: 1px solid var(--border2); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; background: var(--surface); color: var(--text2); padding: 4px 12px; font: inherit; cursor: pointer; }
+.seg button.on { background: var(--blue); color: #fff; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.kpi { background: var(--surface2); border-radius: 8px; padding: 10px 12px; }
+.kpi .l { color: var(--text2); font-size: 12px; }
+.kpi .v { font-size: 22px; font-weight: 600; }
+.kpi .s { color: var(--text2); font-size: 12px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+.chartbox { position: relative; height: 340px; }
+.note { color: var(--text2); font-size: 12px; margin: 6px 0 0; }
+.warn { background: var(--amber-l); color: var(--amber); border-radius: 8px; padding: 8px 12px; font-size: 12px; margin-bottom: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+th { color: var(--text2); font-weight: 500; position: sticky; top: 0; background: var(--surface); }
+th:first-child, td:first-child { text-align: left; }
+td.name { text-align: left; }
+.scroll { max-height: 440px; overflow: auto; }
+.scrollx { overflow: auto; max-height: 520px; }
+.bar { display: inline-block; height: 8px; background: var(--blue); border-radius: 3px; vertical-align: middle; margin-left: 6px; }
+.empty { text-align: center; padding: 60px 20px; color: var(--text2); }
+.btn { border: 1px solid var(--border2); background: var(--surface); color: var(--text); padding: 5px 12px; border-radius: 6px; font: inherit; cursor: pointer; }
+.hidden { display: none; }
+td.up { color: var(--green); } td.dn { color: var(--red); } td.prev { color: var(--text3); }
+.ratio-row { margin: 6px 0; font-size: 12px; }
+.ratio-row .lbl { display: flex; justify-content: space-between; color: var(--text2); }
+.ratio-bar { display: flex; height: 16px; border-radius: 4px; overflow: hidden; margin-top: 2px; }
+.ratio-bar .o { background: var(--blue); color: #fff; font-size: 10px; text-align: center; line-height: 16px; }
+.ratio-bar .i { background: var(--green); color: #fff; font-size: 10px; text-align: center; line-height: 16px; }
+.back{display:inline-flex;align-items:center;min-height:44px;padding:0 14px 0 0;color:var(--blue);text-decoration:none;font-size:15px;white-space:nowrap;}
+.switch{display:inline-flex;border:1px solid var(--border2);border-radius:8px;overflow:hidden;}
+.switch a,.switch b{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;font-size:14px;text-decoration:none;color:var(--text2);white-space:nowrap;}
+.switch b{background:var(--blue);color:#fff;}
+@media(prefers-color-scheme:dark){.switch b{color:#000;}}
+.grid2 > * { min-width: 0; }
+@media (pointer: coarse) {
+  #tabs button { min-height: 48px; font-size: 15px; }
+  .seg button, .btn { min-height: 44px; padding: 8px 16px; }
+  select { min-height: 44px; font-size: 16px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <a class="back" data-page="./" href="./">← 戻る</a>
+  <nav class="switch" aria-label="業務解析の切り替え"><a data-page="gyomu.html" href="gyomu.html">業務量</a><b aria-current="page">診療科別</b></nav>
+  <span class="sub" id="dataInfo">データを読み込み中…</span>
+  <span class="spacer"></span>
+  <label class="sub" id="rangeBox">期間
+    <select id="fromSel"></select> 〜 <select id="toSel"></select>
+  </label>
+  <button class="btn hidden" id="reloadBtn">読み直す</button>
+</header>
+<nav id="tabs">
+  <button data-tab="dept" class="on">診療科別</button>
+  <button data-tab="trend">診療科の月別推移</button>
+  <button data-tab="rate">検査実施率（外来）</button>
+  <button data-tab="time">時間帯別</button>
+</nav>
+<main>
+  <div id="empty" class="empty hidden" role="status"></div>
+  <section id="tab-dept"></section>
+  <section id="tab-trend" class="hidden"></section>
+  <section id="tab-rate" class="hidden"></section>
+  <section id="tab-time" class="hidden"></section>
+</main>
+
+<script src="lib/dropbox_v1.js"></script>
+<script>
+// 診療科別（閲覧のみ）。計算と表示は元の画面のまま、取り込み・書き出し・機器の名前の編集を外したもの
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const nf = n => Math.round(n).toLocaleString('ja-JP');
+const pf = (n, d) => (n * 100).toFixed(d == null ? 1 : d) + '%';
+const MAIN_RE = /再掲|巡回検診|IVR/;          // 総合計に入れない行（再掲・巡回検診・IVR）
+const LINE_COLORS = ['#2563a8', '#c2410c', '#1a7a52', '#5b35b0', '#0f766e'];
+const PALETTE = ['#9e9b94', '#2563a8', '#c2410c', '#1a7a52', '#5b35b0', '#0f766e', '#92490a', '#991b1b', '#6b7280', '#0891b2'];
+
+let R = [];                // 集計データ（月順）
+let S = { from: 0, to: 0, tab: 'dept', kbn: 'both' };
+
+// ---------- 読み込み ----------
+async function openViewer() {
+  if (!loggedIn()) { goHome(); return; }
+  try {
+    const data = await download('dept_latest.json.gz');
+    const ok = data && data.equipNames && typeof data.equipNames === 'object' && Array.isArray(data.records) && data.records.length
+      && data.records.every(r => r && /^\d{6}$/.test(r.ym) && Array.isArray(r.depts) && r.exam);
+    if (!ok) throw new Error('データの形が想定と違います');
+    EQ = data.equipNames;
+    applyRecords(data.records);
+  } catch (e) {
+    if (e.expired) { goHome(e.message); return; }
+    $('dataInfo').textContent = '';
+    $('empty').textContent = errorText(e);
+    $('empty').classList.remove('hidden');
+  }
+  $('reloadBtn').classList.remove('hidden');
+}
+function applyRecords(recs) {
+  R = recs.slice().sort((a, b) => a.ym.localeCompare(b.ym));
+  R.forEach(r => { r._idx = {}; r.depts.forEach((d, i) => { r._idx[d] = i; }); });
+  S.from = 0; S.to = R.length - 1;
+  $('empty').classList.add('hidden');
+  const opts = R.map((r, i) => `<option value="${i}">${ymLabel(r.ym)}</option>`).join('');
+  $('fromSel').innerHTML = opts; $('toSel').innerHTML = opts;
+  $('fromSel').value = S.from; $('toSel').value = S.to;
+  $('dataInfo').textContent = `${ymLabel(R[0].ym)}〜${ymLabel(R[R.length - 1].ym)}（${R.length}か月）`;
+  buildItemLists();
+  renderAll();
+}
+const ymLabel = ym => `${ym.slice(0, 4)}年${parseInt(ym.slice(4), 10)}月`;
+const ymShort = ym => `${ym.slice(2, 4)}/${ym.slice(4)}`;
+const rangeLabel = rs => rs.length === 1 ? ymLabel(rs[0].ym) : `${ymLabel(rs[0].ym)}〜${ymLabel(rs[rs.length - 1].ym)}（${rs.length}か月）`;
+
+// ---------- 共通の計算 ----------
+const recs = () => R.slice(S.from, S.to + 1);
+let ITEMS = [], GROUPS = [], PEOPLE_GROUPS = [], TIME_ITEMS = [], BANDS = [];
+const groupOf = it => it.split('　')[0];
+function buildItemLists() {
+  const uniq = (arr) => { const seen = new Set(); return arr.filter(x => !seen.has(x) && seen.add(x)); };
+  ITEMS = uniq(R.flatMap(r => Object.keys(r.exam)));
+  GROUPS = uniq(ITEMS.filter(i => !MAIN_RE.test(i)).map(groupOf));
+  PEOPLE_GROUPS = uniq(R.flatMap(r => Object.keys(r.examPeople || {})));
+  TIME_ITEMS = uniq(R.flatMap(r => Object.keys(r.time || {})));
+  BANDS = uniq(R.flatMap(r => Object.values(r.time || {}).flatMap(t => Object.keys(t)))).sort();
+}
+// 検査の選択肢（ALL=主要検査の合計 / G:グループ / I:個別）→ 項目名の配列
+function itemsOf(sel, universe) {
+  if (sel === 'ALL') return universe.filter(i => !MAIN_RE.test(i));
+  if (sel.startsWith('G:')) return universe.filter(i => !MAIN_RE.test(i) && groupOf(i) === sel.slice(2));
+  return [sel.slice(2)];
+}
+function itemSelectHtml(universe, cur) {
+  const groups = [...new Set(universe.filter(i => !MAIN_RE.test(i)).map(groupOf))];
+  let h = `<option value="ALL">全検査の合計（再掲・巡回検診・IVRを除く）</option>`;
+  groups.forEach(g => {
+    h += `<option value="G:${esc(g)}">${esc(g)}　合計</option>`;
+  });
+  h += `<optgroup label="個別の検査">` + universe.map(i => `<option value="I:${esc(i)}">${esc(i)}</option>`).join('') + `</optgroup>`;
+  return h;
+}
+// 診療科名→値 の合計（月ごとに診療科の並びが違っても名前で合わせる）
+function agg(rs, vecFn) {
+  const m = new Map();
+  rs.forEach(r => { const v = vecFn(r); if (!v) return; r.depts.forEach((d, i) => m.set(d, (m.get(d) || 0) + (v[i] || 0))); });
+  return m;
+}
+function examVec(r, items, metric, kbn) {
+  const out = new Array(r.depts.length).fill(0);
+  const ks = kbn === 'both' ? ['入院', '外来'] : [kbn === 'in' ? '入院' : '外来'];
+  items.forEach(it => {
+    const e = r.exam[it] && r.exam[it][metric];
+    if (!e) return;
+    ks.forEach(k => { if (e[k]) e[k].forEach((x, i) => { out[i] += x; }); });
+  });
+  return out;
+}
+const sumMap = m => { let t = 0; m.forEach(v => { t += v; }); return t; };
+const heat = (v, max) => max > 0 && v > 0 ? `background:rgba(var(--heat),${(0.08 + 0.55 * v / max).toFixed(2)})` : '';
+const charts = {};
+function mkChart(id, cfg) {
+  if (charts[id]) charts[id].destroy();
+  const cs = getComputedStyle(document.documentElement);
+  Chart.defaults.color = cs.getPropertyValue('--text2').trim();
+  Chart.defaults.borderColor = cs.getPropertyValue('--border').trim();
+  cfg.options = Object.assign({ responsive: true, maintainAspectRatio: false }, cfg.options || {});
+  charts[id] = new Chart($(id), cfg);
+}
+
+// ======================================================================
+// タブ1：診療科別
+// ======================================================================
+const D = { item: 'ALL', metric: '件数', trendDept: '__all' };
+function renderDept() {
+  const el = $('tab-dept');
+  if (!el.dataset.built) {
+    el.dataset.built = 1;
+    el.innerHTML = `
+    <div class="panel">
+      <div class="controls">
+        <label>検査 <select id="d_item"></select></label>
+        <label>指標 <span class="seg" id="d_metric"><button data-v="件数">件数</button><button data-v="点数">点数</button><button data-v="枚数">枚数</button><button data-v="回数">回数</button></span></label>
+        <label>区分 <span class="seg" id="d_kbn"><button data-v="both">入院+外来</button><button data-v="in">入院</button><button data-v="out">外来</button></span></label>
+      </div>
+      <div class="kpis" id="d_kpis"></div>
+      <div id="d_warn"></div>
+      <div class="grid2">
+        <div><h2>診療科ごとの順位（上位15）</h2><div class="chartbox"><canvas id="d_bar"></canvas></div></div>
+        <div><h2>診療科ごとの月別推移 <select id="d_trendDept"></select></h2><div class="chartbox"><canvas id="d_trend"></canvas></div></div>
+      </div>
+    </div>
+    <div class="panel"><h2>診療科 × 月の一覧</h2>
+      <div class="note" style="margin:0 0 8px">検査・指標・区分は上の選択に従います。色の濃さは診療科ごと（横の行）の最大値に対する割合です。1つの診療科の外来・入院の推移は「診療科の月別推移」タブで見られます。</div>
+      <div class="scrollx" id="d_months"></div></div>
+    <div class="panel"><h2>診療科の一覧（期間の合計）</h2><div class="scroll" id="d_table"></div></div>
+    <div class="panel"><h2>診療科 × 検査種別（クロス表）</h2>
+      <div class="note" style="margin:0 0 8px">色の濃さは、検査種別ごと（縦の列）の最大値に対する割合です。どの診療科がその検査を多く依頼しているかが分かります。指標と区分は上の選択に従います。</div>
+      <div class="scrollx" id="d_cross"></div></div>`;
+    $('d_item').innerHTML = itemSelectHtml(ITEMS);
+    $('d_item').onchange = e => { D.item = e.target.value; renderDept(); };
+    $('d_trendDept').onchange = e => { D.trendDept = e.target.value; renderDept(); };
+    segInit('d_metric', v => { D.metric = v; renderDept(); }, () => D.metric);
+    segInit('d_kbn', v => { S.kbn = v; renderDept(); }, () => S.kbn);
+  }
+  $('d_item').innerHTML = itemSelectHtml(ITEMS); $('d_item').value = D.item;
+  segSync('d_metric', D.metric); segSync('d_kbn', S.kbn);
+
+  const rs = recs(), items = itemsOf(D.item, ITEMS), metric = D.metric;
+  const byKbn = k => agg(rs, r => examVec(r, items, metric, k));
+  const both = byKbn('both'), inM = byKbn('in'), outM = byKbn('out');
+  const cur = S.kbn === 'both' ? both : S.kbn === 'in' ? inM : outM;
+  const rows = [...cur].filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  const total = sumMap(cur);
+
+  const unit = metric === '点数' ? '点' : '';
+  const top = rows[0];
+  $('d_kpis').innerHTML =
+    kpi(`${metric}の合計`, nf(total) + unit, rangeLabel(rs)) +
+    kpi('依頼のあった診療科', rows.length + ' 科', `全${cur.size}科中`) +
+    kpi('1位の診療科', top ? esc(top[0]) : '-', top ? `${nf(top[1])}${unit}（${pf(top[1] / total)}）` : '') +
+    kpi('入院の割合', pf(sumMap(inM) / (sumMap(both) || 1)), `入院 ${nf(sumMap(inM))} / 外来 ${nf(sumMap(outM))}`);
+  $('d_warn').innerHTML = '';
+
+  // 順位グラフ
+  const top15 = rows.slice(0, 15);
+  mkChart('d_bar', { type: 'bar', data: { labels: top15.map(x => x[0]), datasets: [{ data: top15.map(x => x[1]), backgroundColor: '#2563a8' }] },
+    options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { y: { ticks: { autoSkip: false } } } } });
+
+  // 月別推移
+  const sel = $('d_trendDept');
+  sel.innerHTML = `<option value="__all">全診療科の合計</option>` + rows.map(x => `<option value="${esc(x[0])}">${esc(x[0])}</option>`).join('');
+  if (D.trendDept !== '__all' && !rows.some(x => x[0] === D.trendDept)) D.trendDept = '__all';
+  sel.value = D.trendDept;
+  const series = rs.map(r => {
+    const v = examVec(r, items, metric, S.kbn);
+    return D.trendDept === '__all' ? v.reduce((a, b) => a + b, 0) : (v[r._idx[D.trendDept]] || 0);
+  });
+  mkChart('d_trend', { type: 'line', data: { labels: rs.map(r => ymShort(r.ym)), datasets: [{ label: D.trendDept === '__all' ? '全診療科' : D.trendDept, data: series, borderColor: '#2563a8', backgroundColor: 'rgba(37,99,168,.15)', fill: true, tension: .25 }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } } });
+
+  // 月別推移（診療科 × 月）
+  const monthMaps = rs.map(r => { const v = examVec(r, items, metric, S.kbn); const m = new Map(); r.depts.forEach((d, i) => m.set(d, v[i] || 0)); return m; });
+  $('d_months').innerHTML = `<table><thead><tr><th>診療科</th>` + rs.map(r => `<th>${ymShort(r.ym)}</th>`).join('') + `<th>合計</th></tr></thead><tbody>` +
+    rows.map(x => { const vals = monthMaps.map(m => m.get(x[0]) || 0), mx = Math.max(...vals);
+      return `<tr><td class="name">${esc(x[0])}</td>` + vals.map(v => `<td style="${heat(v, mx)}">${v ? nf(v) : ''}</td>`).join('') + `<td><b>${nf(x[1])}</b></td></tr>`; }).join('') +
+    `<tr><td class="name"><b>合計</b></td>` + monthMaps.map(m => `<td><b>${nf(sumMap(m))}</b></td>`).join('') + `<td><b>${nf(total)}</b></td></tr></tbody></table>`;
+
+  // 一覧
+  const maxV = rows.length ? rows[0][1] : 0;
+  $('d_table').innerHTML = `<table><thead><tr><th>#</th><th>診療科</th><th>入院</th><th>外来</th><th>合計(選択区分)</th><th>構成比</th></tr></thead><tbody>` +
+    rows.map((x, i) => `<tr><td>${i + 1}</td><td class="name">${esc(x[0])}</td><td>${nf(inM.get(x[0]) || 0)}</td><td>${nf(outM.get(x[0]) || 0)}</td>` +
+      `<td>${nf(x[1])}<span class="bar" style="width:${maxV ? Math.round(80 * x[1] / maxV) : 0}px"></span></td><td>${pf(x[1] / total)}</td></tr>`).join('') +
+    `<tr><td></td><td class="name"><b>合計</b></td><td><b>${nf(sumMap(inM))}</b></td><td><b>${nf(sumMap(outM))}</b></td><td><b>${nf(total)}</b></td><td>100%</td></tr></tbody></table>`;
+
+  // クロス表（診療科 × 検査グループ）
+  const cols = GROUPS.map(g => ({ g, m: agg(rs, r => examVec(r, itemsOf('G:' + g, ITEMS), metric, S.kbn)) })).filter(c => sumMap(c.m) > 0);
+  const colMax = cols.map(c => Math.max(...c.m.values()));
+  $('d_cross').innerHTML = `<table><thead><tr><th>診療科</th>` + cols.map(c => `<th>${esc(c.g.replace(/^（(.)）/, '($1) '))}</th>`).join('') + `<th>合計</th></tr></thead><tbody>` +
+    rows.map(x => `<tr><td class="name">${esc(x[0])}</td>` +
+      cols.map((c, j) => { const v = c.m.get(x[0]) || 0; return `<td style="${heat(v, colMax[j])}">${v ? nf(v) : ''}</td>`; }).join('') +
+      `<td><b>${nf(x[1])}</b></td></tr>`).join('') + `</tbody></table>`;
+}
+function kpi(l, v, s) { return `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s || '&nbsp;'}</div></div>`; }
+function segInit(id, onPick) {
+  $(id).querySelectorAll('button').forEach(b => { b.onclick = () => onPick(b.dataset.v); });
+}
+function segSync(id, v) { $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); }
+
+// ======================================================================
+// タブ：診療科の月別推移
+// 診療科を1つ選び、外来のみ／入院のみ／外来＋入院 の月別件数と、比較・増減を見る。
+// 比較は、前年のデータがあれば「前年同月」、なければ「前月」。
+// ======================================================================
+const TR = { dept: '__all', item: 'ALL' };
+const prevYm = ym => (parseInt(ym.slice(0, 4), 10) - 1) + ym.slice(4);
+function renderTrend() {
+  const el = $('tab-trend');
+  if (!el.dataset.built) {
+    el.dataset.built = 1;
+    el.innerHTML = `
+    <div class="panel">
+      <div class="controls">
+        <label>診療科 <select id="tr_dept"></select></label>
+        <label>検査 <select id="tr_item"></select></label>
+      </div>
+      <div class="kpis" id="tr_kpis"></div>
+    </div>
+    <div class="panel"><h2 id="tr_title"></h2><div class="chartbox" style="height:260px"><canvas id="tr_main"></canvas></div></div>
+    <div class="grid2">
+      <div class="panel"><h2 id="tr_diffTitle"></h2><div class="chartbox" style="height:200px"><canvas id="tr_diff"></canvas></div></div>
+      <div class="panel"><h2>外来 / 入院 比率</h2><div id="tr_ratio"></div></div>
+    </div>
+    <div class="panel"><h2 id="tr_tableTitle"></h2><div class="scrollx" id="tr_table"></div></div>`;
+    $('tr_dept').onchange = e => { TR.dept = e.target.value; renderTrend(); };
+    $('tr_item').onchange = e => { TR.item = e.target.value; renderTrend(); };
+  }
+  $('tr_item').innerHTML = itemSelectHtml(ITEMS); $('tr_item').value = TR.item;
+  const items = itemsOf(TR.item, ITEMS), rs = recs();
+  const itemLabel = TR.item === 'ALL' ? '全検査の合計' : TR.item.slice(2);
+
+  // 診療科の選択肢：全期間のデータで、この検査の件数がある診療科（多い順）
+  const totalAll = agg(R, r => examVec(r, items, '件数', 'both'));
+  const deptList = [...totalAll].filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  if (TR.dept !== '__all' && !deptList.includes(TR.dept)) TR.dept = '__all';
+  $('tr_dept').innerHTML = `<option value="__all">全診療科</option>` + deptList.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+  $('tr_dept').value = TR.dept;
+  const deptLabel = TR.dept === '__all' ? '全診療科' : TR.dept;
+
+  // その月・診療科・区分の件数
+  const val = (r, k) => {
+    if (!r) return null;
+    const v = examVec(r, items, '件数', k);
+    return TR.dept === '__all' ? v.reduce((a, b) => a + b, 0) : (r._idx[TR.dept] == null ? 0 : v[r._idx[TR.dept]]);
+  };
+  const byYm = {}; R.forEach(r => { byYm[r.ym] = r; });
+  const hasPrev = rs.some(r => byYm[prevYm(r.ym)]);
+  const cmpName = hasPrev ? '前年同月' : '前月';
+  // 比較の相手の月
+  const cmpRec = (r, i) => hasPrev ? byYm[prevYm(r.ym)] : (i > 0 ? rs[i - 1] : null);
+
+  const O = rs.map(r => val(r, 'out')), N = rs.map(r => val(r, 'in')), T = rs.map((r, i) => O[i] + N[i]);
+  const PO = rs.map((r, i) => val(cmpRec(r, i), 'out')), PN = rs.map((r, i) => val(cmpRec(r, i), 'in'));
+  const PT = rs.map((r, i) => PO[i] == null ? null : PO[i] + PN[i]);
+  const sum = a => a.reduce((x, y) => x + (y || 0), 0);
+  const labels = rs.map(r => ymShort(r.ym));                         // 年月の表示はほかのタブ（25/10）にそろえる
+
+  // KPI
+  const mx = T.indexOf(Math.max(...T)), mn = T.indexOf(Math.min(...T));
+  $('tr_kpis').innerHTML =
+    kpi('期間合計（外来＋入院）', nf(sum(T)) + '件', `外来 ${nf(sum(O))} / 入院 ${nf(sum(N))}`) +
+    kpi('月平均', nf(sum(T) / (rs.length || 1)) + '件', `外来 ${nf(sum(O) / (rs.length || 1))} / 入院 ${nf(sum(N) / (rs.length || 1))}`) +
+    kpi('最多月', T.length ? `${ymLabel(rs[mx].ym)} ${nf(T[mx])}件` : '-', '') +
+    kpi('最少月', T.length ? `${ymLabel(rs[mn].ym)} ${nf(T[mn])}件` : '-', '');
+
+  $('tr_title').textContent = `${deptLabel} — ${itemLabel}　月別件数の推移`;
+  mkChart('tr_main', { type: 'line', data: { labels, datasets: [
+      { label: '外来', data: O, borderColor: '#2563a8', backgroundColor: '#2563a8', borderWidth: 2, tension: .3 },
+      { label: '入院', data: N, borderColor: '#1a7a52', backgroundColor: '#1a7a52', borderWidth: 2, tension: .3 },
+      { label: '外来＋入院', data: T, borderColor: '#6b6860', backgroundColor: '#6b6860', borderWidth: 2.5, borderDash: [5, 4], tension: .3 } ] },
+    options: { scales: { y: { beginAtZero: true, ticks: { callback: v => v + '件' } } } } });
+
+  // 差のグラフ（合計）
+  $('tr_diffTitle').textContent = `${cmpName}との差（件・外来＋入院）`;
+  const diffT = T.map((v, i) => PT[i] == null ? null : v - PT[i]);
+  mkChart('tr_diff', { type: 'bar', data: { labels, datasets: [{ data: diffT,
+      backgroundColor: diffT.map(v => v == null ? 'transparent' : v >= 0 ? 'rgba(26,122,82,.65)' : 'rgba(153,27,27,.65)'), borderRadius: 3 }] },
+    options: { plugins: { legend: { display: false } }, scales: { y: { ticks: { callback: v => (v > 0 ? '+' : '') + v } } } } });
+
+  // 外来/入院 比率
+  $('tr_ratio').innerHTML = rs.map((r, i) => {
+    const tot = O[i] + N[i]; if (!tot) return '';
+    const op = (O[i] / tot * 100).toFixed(1), ip = (N[i] / tot * 100).toFixed(1);
+    return `<div class="ratio-row"><div class="lbl"><span>${labels[i]}</span><span style="color:var(--blue)">外来 ${op}%</span><span style="color:var(--green)">入院 ${ip}%</span></div>` +
+      `<div class="ratio-bar"><div class="o" style="width:${op}%">${Math.round(op)}</div><div class="i" style="width:${ip}%">${Math.round(ip)}</div></div></div>`;
+  }).join('') || '<div class="note">この期間の件数がありません</div>';
+
+  // 月別サマリ表
+  $('tr_tableTitle').textContent = `月別サマリ — 外来／入院／合計（${deptLabel}・${itemLabel}）`;
+  const dcell = (v, p) => { const d = (v != null && p != null) ? v - p : null; return `<td class="${d == null ? '' : d >= 0 ? 'up' : 'dn'}">${d == null ? '-' : (d >= 0 ? '+' : '') + nf(d)}</td>`; };
+  const trio = (v, p) => `<td>${v != null ? nf(v) : '-'}</td><td class="prev">${p != null ? nf(p) : '-'}</td>${dcell(v, p)}`;
+  const trioB = (v, p) => `<td style="font-weight:500">${v != null ? nf(v) : '-'}</td><td class="prev">${p != null ? nf(p) : '-'}</td>${dcell(v, p)}`;
+  let body = rs.map((r, i) => `<tr><td class="name">${labels[i]}</td>${trio(O[i], PO[i])}${trio(N[i], PN[i])}${trioB(T[i], PT[i])}</tr>`).join('');
+  const totalRow = `<tr style="font-weight:600;border-top:2px solid var(--border2)"><td class="name">合計</td>` +
+    [O, N, T].map(a => `<td>${nf(sum(a))}</td><td class="prev">-</td><td>-</td>`).join('') + `</tr>`;
+  // 前年のデータがあるときだけ、比べられた月どうしの合計を出す
+  let same = '';
+  if (hasPrev) {
+    const idxs = rs.map((r, i) => i).filter(i => PT[i] != null);
+    const s = (a, b) => idxs.reduce((x, i) => x + (a[i] || 0), 0);
+    const cell = (a, p) => `<td>${nf(s(a, p))}</td><td class="prev">${nf(s(p, a))}</td>${dcell(s(a, a), s(p, p))}`;
+    same = `<tr style="font-weight:600"><td class="name">同月比較<br><span style="font-weight:400;color:var(--text3)">（${idxs.length}か月）</span></td>${cell(O, PO)}${cell(N, PN)}${cell(T, PT)}</tr>`;
+  }
+  $('tr_table').innerHTML = `<table><thead><tr><th>月</th>` +
+    ['外来のみ', '入院のみ', '外来＋入院'].map(t => `<th>${t}</th><th>${cmpName}</th><th>増減</th>`).join('') + `</tr></thead><tbody>${body}${totalRow}${same}</tbody></table>` +
+    `<div class="note">${hasPrev ? '比較は前年の同じ月です。' : '前年のデータがまだないため、比較は前月です。'}</div>`;
+}
+
+// ======================================================================
+// タブ2：検査実施率（外来）
+// 実施率 ＝ 検査を受けた人数（重複を除く） ÷ 来院人数。元データは外来のみ。
+// 複数月を選んだときは、月ごとの人数を足した合計どうしの比（同じ人が複数月に来ると、分子・分母ともに複数回数える）
+// ======================================================================
+const Q = { group: null, kind: 'all', min: 30, trendDept: '__all' };
+const kindSuffix = { all: '', first: '(初診)', repeat: '(再診)' };
+function visitVec(r, kind) {
+  const f = r.visit['来院人数(初診)'], p = r.visit['来院人数(再診)'];
+  if (kind === 'first') return f;
+  if (kind === 'repeat') return p;
+  return f && p ? f.map((x, i) => x + p[i]) : null;
+}
+function peopleVec(r, group, kind) {
+  const g = r.examPeople && r.examPeople[group];
+  return g ? g['検査人数' + kindSuffix[kind]] : null;
+}
+function renderRate() {
+  const el = $('tab-rate');
+  if (!Q.group) Q.group = PEOPLE_GROUPS.find(g => /CT/.test(g)) || PEOPLE_GROUPS[0];
+  if (!el.dataset.built) {
+    el.dataset.built = 1;
+    el.innerHTML = `
+    <div class="panel">
+      <div class="warn">外来だけの数字です（元データの人数表が外来のみのため）。実施率 ＝ 検査を受けた人数（重複を除く）÷ 来院人数。<span id="q_excluded"></span></div>
+      <div class="controls">
+        <label>検査 <select id="q_group"></select></label>
+        <label>来院の区分 <span class="seg" id="q_kind"><button data-v="all">全体</button><button data-v="first">初診</button><button data-v="repeat">再診</button></span></label>
+        <label>来院が <input type="number" id="q_min" min="0" step="10" style="width:70px"> 人以上の診療科だけ表示</label>
+      </div>
+      <div class="kpis" id="q_kpis"></div>
+      <div class="grid2">
+        <div><h2>実施率の高い診療科（上位15）</h2><div class="chartbox"><canvas id="q_bar"></canvas></div></div>
+        <div><h2>実施率の月別推移 <select id="q_trendDept"></select></h2><div class="chartbox"><canvas id="q_trend"></canvas></div></div>
+      </div>
+    </div>
+    <div class="panel"><h2>月別推移（診療科 × 月の実施率）</h2>
+      <div class="note" style="margin:0 0 8px">検査・来院の区分は上の選択に従います。折れ線は来院人数の多い上位5診療科。表の色の濃さは診療科ごと（横の行）の最大値に対する割合です。月の来院が少ない診療科は、1人の違いで大きく動きます。</div>
+      <div class="chartbox"><canvas id="q_multi"></canvas></div>
+      <div class="scrollx" id="q_months" style="margin-top:12px"></div></div>
+    <div class="panel"><h2>診療科の一覧</h2><div class="scroll" id="q_table"></div></div>
+    <div class="panel"><h2>診療科 × 検査の実施率マップ</h2>
+      <div class="note" style="margin:0 0 8px">来院の区分は上の選択に従います。色の濃さは検査（縦の列）ごとの最大値に対する割合です。</div>
+      <div class="scrollx" id="q_map"></div></div>`;
+    $('q_group').onchange = e => { Q.group = e.target.value; renderRate(); };
+    $('q_trendDept').onchange = e => { Q.trendDept = e.target.value; renderRate(); };
+    $('q_min').onchange = e => { Q.min = Math.max(0, parseInt(e.target.value, 10) || 0); renderRate(); };
+    segInit('q_kind', v => { Q.kind = v; renderRate(); });
+  }
+  $('q_group').innerHTML = PEOPLE_GROUPS.map(g => `<option value="${esc(g)}">${esc(g.replace('　人数', ''))}</option>`).join('');
+  $('q_group').value = Q.group; $('q_min').value = Q.min; segSync('q_kind', Q.kind);
+
+  const rs = recs();
+  const num = agg(rs, r => peopleVec(r, Q.group, Q.kind));
+  const den = agg(rs, r => visitVec(r, Q.kind));
+  const cand = [...den].filter(x => x[1] >= Q.min).map(x => ({ d: x[0], den: x[1], num: num.get(x[0]) || 0 }));
+  cand.forEach(x => { x.rate = x.den ? x.num / x.den : 0; });
+  // 実施率が100%を超える診療科は表示から外し、画面に注記を出す
+  const rows = cand.filter(x => x.rate <= 1);
+  const over = cand.filter(x => x.rate > 1);
+  $('q_excluded').textContent = over.length ? `　実施率が100%を超えた ${over.map(x => `${x.d}（${pf(x.rate)}）`).join('・')} は、元データで来院人数がほとんど数えられていないため表示から外しています。` : '';
+  const byRate = rows.slice().sort((a, b) => b.rate - a.rate);
+  const totNum = sumMap(num), totDen = sumMap(den);
+  const best = byRate[0];
+  $('q_kpis').innerHTML =
+    kpi('病院全体の実施率', pf(totDen ? totNum / totDen : 0), `${nf(totNum)}人 ÷ 来院${nf(totDen)}人`) +
+    kpi('検査を受けた人数', nf(totNum) + ' 人', esc(Q.group.replace('　人数', ''))) +
+    kpi('実施率の最も高い診療科', best ? esc(best.d) : '-', best ? `${pf(best.rate)}（来院${nf(best.den)}人）` : '') +
+    kpi('表示した診療科', rows.length + ' 科', `来院${Q.min}人以上`);
+
+  const top15 = byRate.slice(0, 15);
+  mkChart('q_bar', { type: 'bar', data: { labels: top15.map(x => x.d), datasets: [{ data: top15.map(x => +(x.rate * 100).toFixed(1)), backgroundColor: '#1a7a52' }] },
+    options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.raw + '%' } } }, scales: { y: { ticks: { autoSkip: false } }, x: { ticks: { callback: v => v + '%' } } } } });
+
+  const sel = $('q_trendDept');
+  sel.innerHTML = `<option value="__all">病院全体</option>` + byRate.map(x => `<option value="${esc(x.d)}">${esc(x.d)}</option>`).join('');
+  if (Q.trendDept !== '__all' && !byRate.some(x => x.d === Q.trendDept)) Q.trendDept = '__all';
+  sel.value = Q.trendDept;
+  const series = rs.map(r => {
+    const n = peopleVec(r, Q.group, Q.kind), d = visitVec(r, Q.kind);
+    if (!n || !d) return null;
+    if (Q.trendDept === '__all') { const dn = d.reduce((a, b) => a + b, 0); return dn ? +(n.reduce((a, b) => a + b, 0) / dn * 100).toFixed(2) : null; }
+    const i = r._idx[Q.trendDept]; return d[i] ? +(n[i] / d[i] * 100).toFixed(2) : null;
+  });
+  mkChart('q_trend', { type: 'line', data: { labels: rs.map(r => ymShort(r.ym)), datasets: [{ data: series, borderColor: '#1a7a52', backgroundColor: 'rgba(26,122,82,.15)', fill: true, tension: .25 }] },
+    options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.raw + '%' } } }, scales: { y: { beginAtZero: true, ticks: { callback: v => v + '%' } } } } });
+
+  // 月別推移（診療科 × 月の実施率）。来院の多い順
+  const byDenRows = rows.slice().sort((a, b) => b.den - a.den);
+  const monthRate = rs.map(r => {
+    const n = peopleVec(r, Q.group, Q.kind), d = visitVec(r, Q.kind), m = new Map();
+    if (n && d) r.depts.forEach((dn, i) => { if (d[i] > 0) m.set(dn, n[i] / d[i]); });
+    return m;
+  });
+  const allRate = rs.map(r => {
+    const n = peopleVec(r, Q.group, Q.kind), d = visitVec(r, Q.kind);
+    const dn = d ? d.reduce((a, b) => a + b, 0) : 0;
+    return n && dn ? n.reduce((a, b) => a + b, 0) / dn : null;
+  });
+  mkChart('q_multi', { type: 'line', data: { labels: rs.map(r => ymShort(r.ym)),
+      datasets: byDenRows.slice(0, 5).map((x, i) => ({ label: x.d, data: monthRate.map(m => m.has(x.d) ? +(m.get(x.d) * 100).toFixed(2) : null), borderColor: LINE_COLORS[i], backgroundColor: LINE_COLORS[i], tension: .25 })) },
+    options: { plugins: { tooltip: { callbacks: { label: c => c.dataset.label + '：' + c.raw + '%' } } }, scales: { y: { beginAtZero: true, ticks: { callback: v => v + '%' } } } } });
+  $('q_months').innerHTML = `<table><thead><tr><th>診療科</th>` + rs.map(r => `<th>${ymShort(r.ym)}</th>`).join('') + `<th>期間</th></tr></thead><tbody>` +
+    byDenRows.map(x => { const vals = monthRate.map(m => m.has(x.d) ? m.get(x.d) : null), mx = Math.max(0, ...vals.filter(v => v != null));
+      return `<tr><td class="name">${esc(x.d)}</td>` + vals.map(v => `<td style="${v ? heat(v, mx) : ''}">${v != null ? pf(v) : ''}</td>`).join('') + `<td><b>${pf(x.rate)}</b></td></tr>`; }).join('') +
+    `<tr><td class="name"><b>病院全体</b></td>` + allRate.map(v => `<td><b>${v != null ? pf(v) : ''}</b></td>`).join('') + `<td><b>${pf(totDen ? totNum / totDen : 0)}</b></td></tr></tbody></table>`;
+
+  const maxR = byRate.length ? byRate[0].rate : 0;
+  $('q_table').innerHTML = `<table><thead><tr><th>#</th><th>診療科</th><th>来院人数</th><th>検査人数</th><th>実施率</th></tr></thead><tbody>` +
+    byRate.map((x, i) => `<tr><td>${i + 1}</td><td class="name">${esc(x.d)}</td><td>${nf(x.den)}</td><td>${nf(x.num)}</td><td>${pf(x.rate)}<span class="bar" style="width:${maxR ? Math.round(80 * x.rate / maxR) : 0}px"></span></td></tr>`).join('') + `</tbody></table>`;
+
+  // マップ：診療科（来院の多い順）× 検査
+  const cols = PEOPLE_GROUPS.map(g => ({ g, m: agg(rs, r => peopleVec(r, g, Q.kind)) })).filter(c => sumMap(c.m) > 0);
+  const byDen = rows.slice().sort((a, b) => b.den - a.den);
+  const rateOf = (c, d, den) => den ? (c.m.get(d) || 0) / den : 0;
+  const colMax = cols.map(c => Math.max(0, ...byDen.map(x => rateOf(c, x.d, x.den))));
+  $('q_map').innerHTML = `<table><thead><tr><th>診療科</th><th>来院</th>` + cols.map(c => `<th>${esc(c.g.replace('　人数', '').replace(/^（(.)）/, '($1) '))}</th>`).join('') + `</tr></thead><tbody>` +
+    byDen.map(x => `<tr><td class="name">${esc(x.d)}</td><td>${nf(x.den)}</td>` +
+      cols.map((c, j) => { const v = rateOf(c, x.d, x.den); return `<td style="${heat(v, colMax[j])}">${v ? pf(v) : ''}</td>`; }).join('') + `</tr>`).join('') + `</tbody></table>`;
+}
+
+// ======================================================================
+// タブ3：時間帯別（機器の区分つき）
+// Sheet3 は入院/外来の区別がなく、機器の区分（0=未分類 1=登録機器1 2=登録機器2 …）ごとの件数。
+// 機器の名前は検査ごとに違うので、データに入っている名前を使う。
+// ======================================================================
+const T = { item: 'ALL', eq: 'all' };
+let EQ = {};
+function eqName(item, i) {
+  const n = item && EQ[item] && EQ[item][i];
+  return n ? `${n}` : (i === 0 ? '未分類' : `機器${i}`);
+}
+function eqVec(r, items, order) {      // 時間帯 → {機器の名前: 件数}。order に名前を出てきた順に足す
+  const out = {};
+  BANDS.forEach(b => { out[b] = {}; });
+  items.forEach(it => {
+    const t = r.time && r.time[it];
+    if (!t) return;
+    BANDS.forEach(b => { if (t[b]) t[b].forEach((x, i) => {
+      if (!x) return;
+      const k = eqName(it, i);
+      if (order && !order.includes(k)) order.push(k);
+      out[b][k] = (out[b][k] || 0) + x;
+    }); });
+  });
+  return out;
+}
+function timeVec(r, items) {           // 時間帯 → 機器区分(10) の合計
+  const out = {};
+  BANDS.forEach(b => { out[b] = new Array(10).fill(0); });
+  items.forEach(it => {
+    const t = r.time && r.time[it];
+    if (!t) return;
+    BANDS.forEach(b => { if (t[b]) t[b].forEach((x, i) => { out[b][i] += x; }); });
+  });
+  return out;
+}
+function renderTime() {
+  const el = $('tab-time');
+  if (!el.dataset.built) {
+    el.dataset.built = 1;
+    el.innerHTML = `
+    <div class="panel">
+      <div class="warn">この表は入院と外来を分けられません（元データに区別がないため）。時間帯は、検査の実施時刻での区分です。</div>
+      <div class="controls">
+        <label>検査 <select id="t_item"></select></label>
+        <label>機器 <select id="t_eq"></select></label>
+      </div>
+      <div class="kpis" id="t_kpis"></div>
+      <div class="grid2">
+        <div><h2>時間帯ごとの件数（機器の区分で色分け）</h2><div class="chartbox"><canvas id="t_bar"></canvas></div></div>
+        <div><h2>月別 × 時間帯（件数）</h2><div class="scroll" id="t_month"></div></div>
+      </div>
+    </div>
+    <div class="panel"><h2>月別推移（時間帯ごと）</h2>
+      <div class="note" style="margin:0 0 8px">検査・機器は上の選択に従います。時間帯ごとの件数が、月ごとにどう動いたかを見ます。</div>
+      <div class="chartbox"><canvas id="t_multi"></canvas></div></div>
+    <div class="panel"><h2>時間帯 × 機器の区分（期間の合計）</h2><div class="scroll" id="t_table"></div></div>`;
+    $('t_item').onchange = e => { T.item = e.target.value; T.eq = 'all'; renderTime(); };
+    $('t_eq').onchange = e => { T.eq = e.target.value; renderTime(); };
+  }
+  $('t_item').innerHTML = itemSelectHtml(TIME_ITEMS); $('t_item').value = T.item;
+  const rs = recs(), items = itemsOf(T.item, TIME_ITEMS);
+
+  // 期間合計：時間帯 × 機器区分
+  // 機器の名前ごとの期間合計（検査ごとに番号を名前に読み替えてから足す）
+  const used = [], tot = {}; BANDS.forEach(b => { tot[b] = {}; });
+  rs.forEach(r => { const v = eqVec(r, items, used); BANDS.forEach(b => { for (const k in v[b]) tot[b][k] = (tot[b][k] || 0) + v[b][k]; }); });
+  const cnt = (b, k) => tot[b][k] || 0;
+  if (T.eq !== 'all' && !used.includes(T.eq)) T.eq = 'all';
+  $('t_eq').innerHTML = `<option value="all">すべて</option>` + used.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
+  $('t_eq').value = T.eq;
+  const shown = T.eq === 'all' ? used : [T.eq];
+  const bandTot = b => shown.reduce((a, k) => a + cnt(b, k), 0);
+  const grand = BANDS.reduce((a, b) => a + bandTot(b), 0);
+  const peak = BANDS.slice().sort((a, b) => bandTot(b) - bandTot(a))[0];
+  let unclass = 0, allSum = 0;          // 区分0（未分類）の割合は番号のまま数える（名前を付けても変わらない）
+  rs.forEach(r => { const v = timeVec(r, items); BANDS.forEach(b => { unclass += v[b][0]; allSum += v[b].reduce((x, y) => x + y, 0); }); });
+  $('t_kpis').innerHTML =
+    kpi('件数の合計', nf(grand), rangeLabel(rs)) +
+    kpi('最も多い時間帯', peak ? esc(peak) : '-', peak ? `${nf(bandTot(peak))}件（${pf(bandTot(peak) / (grand || 1))}）` : '') +
+    kpi('機器の区分が未分類', pf(allSum ? unclass / allSum : 0), `${nf(unclass)} / ${nf(allSum)}件`);
+
+  mkChart('t_bar', { type: 'bar', data: { labels: BANDS, datasets: shown.map(k => ({ label: k, data: BANDS.map(b => cnt(b, k)), backgroundColor: PALETTE[used.indexOf(k) % PALETTE.length] })) },
+    options: { scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } } });
+
+  $('t_table').innerHTML = `<table><thead><tr><th>時間帯</th>` + shown.map(k => `<th>${esc(k)}</th>`).join('') + `<th>合計</th><th>構成比</th></tr></thead><tbody>` +
+    BANDS.map(b => `<tr><td class="name">${b}</td>` + shown.map(k => `<td>${nf(cnt(b, k))}</td>`).join('') + `<td><b>${nf(bandTot(b))}</b></td><td>${pf(grand ? bandTot(b) / grand : 0)}</td></tr>`).join('') +
+    `<tr><td class="name"><b>合計</b></td>` + shown.map(k => `<td><b>${nf(BANDS.reduce((a, b) => a + cnt(b, k), 0))}</b></td>`).join('') + `<td><b>${nf(grand)}</b></td><td>100%</td></tr></tbody></table>`;
+
+  // 月 × 時間帯
+  const mrows = rs.map(r => { const v = eqVec(r, items); return { ym: r.ym, vals: BANDS.map(b => shown.reduce((a, k) => a + (v[b][k] || 0), 0)) }; });
+  const mmax = Math.max(0, ...mrows.flatMap(x => x.vals));
+  $('t_month').innerHTML = `<table><thead><tr><th>月</th>` + BANDS.map(b => `<th>${b}</th>`).join('') + `<th>合計</th></tr></thead><tbody>` +
+    mrows.map(x => `<tr><td class="name">${ymLabel(x.ym)}</td>` + x.vals.map(v => `<td style="${heat(v, mmax)}">${nf(v)}</td>`).join('') + `<td><b>${nf(x.vals.reduce((a, b) => a + b, 0))}</b></td></tr>`).join('') + `</tbody></table>`;
+
+  mkChart('t_multi', { type: 'line', data: { labels: mrows.map(x => ymShort(x.ym)),
+      datasets: BANDS.map((b, j) => ({ label: b, data: mrows.map(x => x.vals[j]), borderColor: PALETTE[(j + 1) % PALETTE.length], backgroundColor: PALETTE[(j + 1) % PALETTE.length], tension: .25 })) },
+    options: { scales: { y: { beginAtZero: true } } } });
+}
+
+// ======================================================================
+// 画面の切り替え
+// ======================================================================
+function renderAll() {
+  ['dept', 'trend', 'rate', 'time'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== S.tab));
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  if (!R.length) return;
+  if (S.tab === 'dept') renderDept(); else if (S.tab === 'trend') renderTrend(); else if (S.tab === 'rate') renderRate(); else renderTime();
+}
+document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => { S.tab = b.dataset.tab; renderAll(); }; });
+$('fromSel').onchange = () => { S.from = +$('fromSel').value; if (S.to < S.from) { S.to = S.from; $('toSel').value = S.to; } renderAll(); };
+$('toSel').onchange = () => { S.to = +$('toSel').value; if (S.from > S.to) { S.from = S.to; $('fromSel').value = S.from; } renderAll(); };
+$('reloadBtn').onclick = openViewer;
+openViewer();
+</script>
+</body>
+</html>
