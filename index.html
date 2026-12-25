@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>業務量分析（試作）</title>
+<title>業務量分析</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="業務量（試作）">
+<meta name="apple-mobile-web-app-title" content="業務量分析">
 <script src="lib/chart-4.4.1.umd.js"></script>
 <style>
 :root {
@@ -181,7 +181,7 @@ body{font-family:'Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif;backgroun
 <div class="app">
 
 <header class="header">
-  <div class="header-title">業務量分析 <span>試作・閲覧のみ</span></div>
+  <div class="header-title">業務量分析 <span>閲覧のみ</span></div>
   <div class="upload-area">
     <span class="data-count" id="dataCount">データなし</span>
     <button class="upload-btn" id="reloadBtn" hidden>読み直す</button>
@@ -190,7 +190,7 @@ body{font-family:'Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif;backgroun
 </header>
 
 <section class="login" id="login" hidden>
-  <h1 style="font-size:20px;">業務量分析（試作）</h1>
+  <h1 style="font-size:20px;">業務量分析</h1>
   <p>Dropbox の専用フォルダにあるデータを読んで表示します。</p>
   <p class="err" id="loginMsg" role="alert"></p>
   <button class="upload-btn" id="loginBtn" style="min-height:48px;font-size:16px;padding:10px 24px;">Dropboxにログイン</button>
@@ -266,6 +266,7 @@ body{font-family:'Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif;backgroun
 
 // ===================== DATA LAYER =====================
 let records = [];
+let lowStaffUnder = 0; // 「少人数月」とみなす人数（この人数未満）。データ側に入っている
 
 // ===================== FISCAL YEAR UTILS =====================
 // 4月始まり年度
@@ -796,7 +797,7 @@ function renderStaff() {
   const avgAPD  = avg(avgDay);
 
   // 少人数の月
-  const lowStaffMonths = MONTH_LABELS.filter((_,i) => staff[i] !== null && staff[i] > 0 && staff[i] < 6);
+  const lowStaffMonths = MONTH_LABELS.filter((_,i) => staff[i] !== null && staff[i] > 0 && staff[i] < lowStaffUnder);
   const maxLoad = Math.max(...perTech.filter(v=>v!==null&&v>0));
 
   container.innerHTML = `
@@ -1382,13 +1383,14 @@ function renderAll() {
 
 function updateDataCount() {
   const el = document.getElementById('dataCount');
-  if (el) el.textContent = records.length ? `${records.length}か月分` : 'データなし';
+  const last = records[records.length - 1];
+  if (el) el.textContent = last ? `${last.year}年${last.month}月まで（${records.length}か月分）` : 'データなし';
 }
 
 // ===================== DROPBOX =====================
 // 秘密の鍵は使わない（PKCE）。APP_KEY は公開してよい番号
 const APP_KEY = 'wffc47pgsx30tx9';
-const DATA_PATH = '/sample_records_v1.json';
+const DATA_PATH = '/records_latest.json';
 const TOKEN = 'ipad_viewer_token', PKCE = 'ipad_viewer_pkce';
 // iMac での表示確認用。?demo=1 を付けると、Dropbox を使わず隣の架空データを読む（公開先では働かない）
 const DEMO = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('demo');
@@ -1425,23 +1427,24 @@ async function finishLogin() {
   sessionStorage.setItem(TOKEN, (await res.json()).access_token);
 }
 
-function checkRecords(list) {
-  const ok = Array.isArray(list) && list.length && list.every(r => r && Number.isInteger(r.year) && Number.isInteger(r.month)
+function checkData(data) {
+  const list = data && data.records;
+  const ok = data && Number.isInteger(data.lowStaffUnder) && Array.isArray(list) && list.length && list.every(r => r && Number.isInteger(r.year) && Number.isInteger(r.month)
     && Object.values(r).every(v => v === null || typeof v === 'number' || typeof v === 'boolean'));
   if (!ok) throw new Error('データの形が想定と違います');
-  return list;
+  return data;
 }
 
 async function loadRecords() {
   let res;
-  if (DEMO) res = await fetch('sample_records_v1.json', {cache: 'no-store'});
+  if (DEMO) res = await fetch('sample_records_v2.json', {cache: 'no-store'});
   else res = await fetch('https://content.dropboxapi.com/2/files/download', {method: 'POST', headers: {
     'Authorization': 'Bearer ' + sessionStorage.getItem(TOKEN), 'Dropbox-API-Arg': JSON.stringify({path: DATA_PATH}),
   }});
   if (res.status === 401) { sessionStorage.removeItem(TOKEN); throw new Error('ログインの期限が切れました。もう一度ログインしてください'); }
   if (res.status === 409) throw new Error('Dropbox の専用フォルダに ' + DATA_PATH.slice(1) + ' が見つかりません');
   if (!res.ok) throw new Error('データを読めませんでした（' + res.status + '）');
-  records = checkRecords(await res.json());
+  ({records, lowStaffUnder} = checkData(await res.json()));
 }
 
 // ===================== TABS =====================
